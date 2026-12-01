@@ -1161,12 +1161,11 @@ if CLIENT then
         local ash = em:Add(ashMat, pos)
         if not ash then return end
 
-        local lifeMult = 1.0
         local dieMin, dieMax
         if isFinal then
-            dieMin, dieMax = 26.0 * lifeMult, 38.0 * lifeMult
+            dieMin, dieMax = 24, 34
         else
-            dieMin, dieMax = 18.0 * lifeMult, 26.0 * lifeMult
+            dieMin, dieMax = 18, 26
         end
         local dieTime = math.Rand(dieMin, dieMax)
 
@@ -1174,16 +1173,40 @@ if CLIENT then
         ash:SetDieTime(dieTime)
         ash:SetStartAlpha(math.Rand(200, 235))
         ash:SetEndAlpha(0)
-        ash:SetStartSize(math.Rand(3.2, 5.8))
-        ash:SetEndSize(math.Rand(2.6, 4.6))
+        ash:SetStartSize(math.Rand(2.0, 3.6))
+        ash:SetEndSize(math.Rand(1.5, 2.8))
         ash:SetRoll(math.Rand(0, 360))
         ash:SetRollDelta(0)
-        local shade = math.random(62, 100)
+        local shade = math.random(55, 88)
         ash:SetColor(shade, shade, shade)
         ash:SetGravity(Vector(0, 0, -0.5))
         ash:SetAirResistance(400)
 
         RegisterGroundParticle(pos, CurTime() + dieTime, ash)
+    end
+
+    local function SpawnVisualGroundAsh(pos, scale)
+        if GetEmitterCount() >= 5900 then return end
+
+        local em = GetPersistentAshEmitter()
+        if not em then return end
+
+        local ash = em:Add(ashMat, pos + Vector(0, 0, 0.25))
+        if not ash then return end
+
+        local sizeScale = math.Clamp(scale or 1, 0.7, 1.5)
+        ash:SetVelocity(Vector(math.Rand(-0.35, 0.35), math.Rand(-0.35, 0.35), math.Rand(-0.08, 0.12)))
+        ash:SetDieTime(math.Rand(48, 66))
+        ash:SetStartAlpha(math.Rand(205, 235))
+        ash:SetEndAlpha(0)
+        ash:SetStartSize(math.Rand(4.2, 7.2) * sizeScale)
+        ash:SetEndSize(math.Rand(3.2, 5.8) * sizeScale)
+        ash:SetRoll(math.Rand(0, 360))
+        ash:SetRollDelta(math.Rand(-0.08, 0.08))
+        local shade = math.random(48, 82)
+        ash:SetColor(shade, shade, shade)
+        ash:SetGravity(Vector(0, 0, -0.25))
+        ash:SetAirResistance(400)
     end
 
     local function SpawnFinalAshCloud(pos, scale, isCharacter)
@@ -1250,34 +1273,47 @@ if CLIENT then
         return tr.HitPos + Vector(0, 0, 0.7) + VectorRand() * 4
     end
 
-    local function SpawnFinalAshPile(points, fallbackPos, spread, isCharacter, ent, samplePool, sampleMode)
+    local function SpawnFinalAshPile(points, fallbackPos, spread, isCharacter, ent, samplePool, sampleMode, areaScale, sizeScale)
         if points and #points > 0 then
-            local selected = {}
-            local maxPoints = math.min(#points, isCharacter and 20 or 28)
+            local visualCount = math.min(#points, isCharacter and 42 or 64)
+            local collectibleCount = math.min(#points, isCharacter and 7 or 9)
 
-            for i = 1, maxPoints do
-                local index = math.random(1, #points)
-                while selected[index] do
-                    index = index % #points + 1
+            for i = 1, visualCount do
+                local index = math.floor((i - 1) * #points / visualCount) + 1
+                local pilePos = TraceToGround(points[index])
+
+                if pilePos then
+                    SpawnVisualGroundAsh(pilePos + VectorRand() * math.Rand(0.2, 1.5), sizeScale)
                 end
-                selected[index] = true
+            end
 
-                local pilePos = TraceToGround(points[index]) or points[index]
-                SpawnGroundPileParticle(pilePos, true)
+            for i = 1, collectibleCount do
+                local index = math.floor((i - 0.5) * #points / collectibleCount) + 1
+                local pilePos = TraceToGround(points[index])
+
+                if pilePos then
+                    SpawnGroundPileParticle(pilePos + VectorRand() * 2, true)
+                end
             end
         elseif IsValid(ent) and samplePool and #samplePool > 0 then
-            local pileCount = math.Clamp(math.floor(spread * 0.42), 14, 26)
+            local visualCount = math.Clamp(math.floor(24 + (areaScale or 1) * 15), 30, 84)
+            local collectibleCount = math.Clamp(math.floor(3 + (areaScale or 1) * 1.5), 4, 10)
 
-            for i = 1, pileCount do
+            for i = 1, visualCount do
                 local surfacePos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
                 local pilePos = surfacePos and TraceToGround(surfacePos) or nil
 
-                if not pilePos then
-                    pilePos = TraceToGround(fallbackPos + VectorRand() * spread)
+                if pilePos then
+                    SpawnVisualGroundAsh(pilePos + VectorRand() * math.Rand(0.2, 1.8), sizeScale)
                 end
+            end
+
+            for i = 1, collectibleCount do
+                local surfacePos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
+                local pilePos = surfacePos and TraceToGround(surfacePos) or nil
 
                 if pilePos then
-                    SpawnGroundPileParticle(pilePos, true)
+                    SpawnGroundPileParticle(pilePos + VectorRand() * 2, true)
                 end
             end
         else
@@ -1288,10 +1324,20 @@ if CLIENT then
             })
 
             local pilePos = groundTrace.Hit and (groundTrace.HitPos + Vector(0, 0, 1)) or fallbackPos
-            local pileCount = isCharacter and math.Clamp(math.floor(spread * 0.4), 8, 14) or math.Clamp(math.floor(spread * 0.5), 10, 18)
+            local visualCount = isCharacter and 36 or 46
+            local collectibleCount = isCharacter and 6 or 8
 
-            for i = 1, pileCount do
-                local offset = Vector(math.Rand(-spread, spread), math.Rand(-spread, spread), 0)
+            for i = 1, visualCount do
+                local angle = math.Rand(0, math.pi * 2)
+                local radius = math.sqrt(math.Rand(0, 1)) * spread
+                local offset = Vector(math.cos(angle) * radius, math.sin(angle) * radius, 0)
+                SpawnVisualGroundAsh(pilePos + offset, sizeScale)
+            end
+
+            for i = 1, collectibleCount do
+                local angle = math.Rand(0, math.pi * 2)
+                local radius = math.sqrt(math.Rand(0, 1)) * spread
+                local offset = Vector(math.cos(angle) * radius, math.sin(angle) * radius, 0)
                 SpawnGroundPileParticle(pilePos + offset, true)
             end
         end
@@ -1463,7 +1509,7 @@ if CLIENT then
         if elapsed >= state.duration then
             local ashPoints = state.lastSkeleton
             SpawnFinalAshCloud(state.lastCenter or state.lastPos, state.sizeScale, state.isCharacter)
-            SpawnFinalAshPile(ashPoints, state.lastCenter or state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48), state.isCharacter, ent, state.samplePool, state.sampleMode)
+            SpawnFinalAshPile(ashPoints, state.lastCenter or state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48), state.isCharacter, ent, state.samplePool, state.sampleMode, state.areaScale, state.sizeScale)
             if state.isClientOnlyRagdoll and ent:EntIndex() <= 0 then
                 SafeRemoveEntity(ent)
             end
@@ -1515,7 +1561,10 @@ if CLIENT then
                 local samplePos = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
                 local groundPos = TraceToGround(samplePos)
                 if groundPos then
-                    SpawnGroundPileParticle(groundPos, false)
+                    SpawnVisualGroundAsh(groundPos, state.sizeScale)
+                    if math.random() < (state.isCharacter and 0.24 or 0.3) then
+                        SpawnGroundPileParticle(groundPos + VectorRand() * 2, false)
+                    end
                     GroundSpawnFrameCount = GroundSpawnFrameCount + 1
                 end
             end
