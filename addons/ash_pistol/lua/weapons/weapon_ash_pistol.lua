@@ -2057,18 +2057,18 @@ if CLIENT then
         render.UpdateRefractTexture()
         render.SetMaterial(heatWaveMat)
 
-        local scroll = (now * -8) % 1000
+        local scroll = (now * -13) % 1000
         local drawn = 0
 
         for ent, state in pairs(ActiveClientEffects) do
-            if drawn >= 12 then break end
+            if drawn >= 16 then break end
             if not IsValid(ent) then continue end
 
             if not state.hazePoints or now >= (state.nextHazeUpdate or 0) then
                 state.hazePoints = {}
-                state.nextHazeUpdate = now + 0.14
+                state.nextHazeUpdate = now + 0.1
 
-                for i = 1, 2 do
+                for i = 1, 3 do
                     local point, normal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, nil)
                     if point and normal then
                         state.hazePoints[#state.hazePoints + 1] = {
@@ -2080,7 +2080,7 @@ if CLIENT then
             end
 
             for _, haze in ipairs(state.hazePoints or {}) do
-                if drawn >= 12 then break end
+                if drawn >= 16 then break end
                 local normal = haze.normal
                 local tangent = Vector(0, 0, 1) - normal * normal.z
                 if tangent:LengthSqr() < 0.01 then
@@ -2088,12 +2088,22 @@ if CLIENT then
                 end
                 if tangent:LengthSqr() > 0.01 then tangent:Normalize() end
 
-                local base = haze.pos + normal * 4
+                local base = haze.pos + normal * 5
+                local waveWidth = math.Rand(15, 22)
+                local waveLength = math.Rand(58, 76)
+
                 render.StartBeam(3)
-                    render.AddBeam(base, 2, scroll, Color(255, 255, 255, 0))
-                    render.AddBeam(base + normal * 13 + tangent * 3, math.Rand(7, 10), scroll + 1, Color(255, 255, 255, 38))
-                    render.AddBeam(base + normal * 30 + tangent * 6, 2, scroll + 2, Color(255, 255, 255, 0))
+                    render.AddBeam(base, 3, scroll, Color(255, 255, 255, 0))
+                    render.AddBeam(base + normal * (waveLength * 0.48) + tangent * 5, waveWidth, scroll + 1, Color(255, 255, 255, 118))
+                    render.AddBeam(base + normal * waveLength + tangent * 9, 2, scroll + 2, Color(255, 255, 255, 0))
                 render.EndBeam()
+
+                render.StartBeam(3)
+                    render.AddBeam(base + tangent * 8, 2, scroll + 2, Color(255, 255, 255, 0))
+                    render.AddBeam(base + normal * (waveLength * 0.38) - tangent * 7, waveWidth * 0.72, scroll + 3, Color(255, 255, 255, 72))
+                    render.AddBeam(base + normal * (waveLength * 0.82) - tangent * 10, 2, scroll + 4, Color(255, 255, 255, 0))
+                render.EndBeam()
+
                 drawn = drawn + 1
             end
         end
@@ -2102,10 +2112,19 @@ if CLIENT then
             local pos = StreamHazeData.pos
             local direction = StreamHazeData.direction
             local right = direction:Angle():Right()
+            local up = direction:Angle():Up()
+            local waveLength = 190
+
             render.StartBeam(3)
-                render.AddBeam(pos + direction * 20, 3, scroll, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * 65 + right * 2, 8, scroll + 1, Color(255, 255, 255, 28))
-                render.AddBeam(pos + direction * 115 + right * 4, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 12, 3, scroll, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 82 + right * 5, 18, scroll + 1, Color(255, 255, 255, 108))
+                render.AddBeam(pos + direction * waveLength + right * 10, 2, scroll + 2, Color(255, 255, 255, 0))
+            render.EndBeam()
+
+            render.StartBeam(3)
+                render.AddBeam(pos + direction * 20 + up * 7, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 70 - right * 7 + up * 5, 12, scroll + 3, Color(255, 255, 255, 76))
+                render.AddBeam(pos + direction * 160 - right * 12, 2, scroll + 4, Color(255, 255, 255, 0))
             render.EndBeam()
         end
     end)
