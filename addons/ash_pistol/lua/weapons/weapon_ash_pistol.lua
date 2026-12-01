@@ -498,27 +498,8 @@ function SWEP:OnRemove()
 end
 
 if CLIENT then
-    local scorchDecalPath = util.DecalMaterial("Scorch")
-    local scorchDecalMat = scorchDecalPath and Material(scorchDecalPath)
-    local scorchFadeMat
-
-    if scorchDecalMat and not scorchDecalMat:IsError() then
-        local scorchTexture = scorchDecalMat:GetTexture("$basetexture")
-        if scorchTexture and not scorchTexture:IsErrorTexture() then
-            scorchFadeMat = CreateMaterial("ashpistol_scorch_fade", "UnlitGeneric", {
-                ["$basetexture"] = scorchTexture:GetName(),
-                ["$translucent"] = "1",
-                ["$vertexalpha"] = "1",
-                ["$vertexcolor"] = "1",
-                ["$nocull"] = "1"
-            })
-        end
-
-        if not scorchFadeMat or scorchFadeMat:IsError() then
-            scorchFadeMat = scorchDecalMat
-        end
-    end
-
+    local scorchDecalPath = util.DecalMaterial("FadingScorch") or util.DecalMaterial("Scorch")
+    local scorchFadeMat = scorchDecalPath and Material(scorchDecalPath)
     local ActiveScorchMarks = {}
     local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
