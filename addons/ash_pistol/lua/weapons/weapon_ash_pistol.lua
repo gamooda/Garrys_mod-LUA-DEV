@@ -16,8 +16,9 @@ SWEP.Primary.Delay = 0.06
 
 SWEP.Secondary.ClipSize = -1
 SWEP.Secondary.DefaultClip = -1
-SWEP.Secondary.Automatic = false
+SWEP.Secondary.Automatic = true
 SWEP.Secondary.Ammo = "none"
+SWEP.Secondary.Delay = 0.05
 
 SWEP.ViewModel = "models/weapons/c_flamethr0wer.mdl"
 SWEP.WorldModel = "models/weapons/w_flamethr0wer.mdl"
@@ -27,7 +28,7 @@ SWEP.UseHands = false
 SWEP.ShowWorldModel = false
 SWEP.BobScale = 1.0
 SWEP.SwayScale = 1.0
-SWEP.DrawAmmo = false
+SWEP.DrawAmmo = true
 SWEP.IconOverride = "entities/weapon_ash_pistol.png"
 SWEP.DrawWeaponInfoBox = false
 SWEP.BounceWeaponIcon = false
@@ -128,6 +129,33 @@ if SERVER then
     util.AddNetworkString("AshPistol_StopEffect")
     util.AddNetworkString("AshPistol_FootstepKick")
     util.AddNetworkString("AshPistol_FireStream")
+    util.AddNetworkString("AshPistol_SuckAsh")
+
+    net.Receive("AshPistol_SuckAsh", function(_, ply)
+        local requested = net.ReadUInt(4)
+        if requested < 1 or requested > 7 then return end
+        if not IsValid(ply) or not ply:Alive() or not ply:KeyDown(IN_ATTACK2) then return end
+
+        local weapon = ply:GetActiveWeapon()
+        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+
+        local maxAmmo = math.max(weapon.Primary.ClipSize or 0, 0)
+        local currentAmmo = math.max(weapon:Clip1(), 0)
+        if currentAmmo >= maxAmmo then return end
+
+        local now = CurTime()
+        if not weapon.AshSuctionWindowStart or now - weapon.AshSuctionWindowStart >= 1 then
+            weapon.AshSuctionWindowStart = now
+            weapon.AshSuctionGranted = 0
+        end
+
+        local allowance = math.max(0, 12 - (weapon.AshSuctionGranted or 0))
+        local accepted = math.min(requested, allowance, maxAmmo - currentAmmo)
+        if accepted <= 0 then return end
+
+        weapon.AshSuctionGranted = (weapon.AshSuctionGranted or 0) + accepted
+        weapon:SetClip1(currentAmmo + accepted)
+    end)
 
     hook.Add("PlayerFootstep", "AshPistol_ServerFootstep", function(ply, pos)
         if not IsValid(ply) or not ply:Alive() then return end
@@ -165,49 +193,11 @@ if SERVER then
         end
     end
 
-    local function GiveBurnAmmoToAttacker(attacker, weapon, amount)
-        if not IsValid(attacker) or not IsValid(weapon) then return end
-        if not attacker.GiveAmmo then return end
-
-        local primary = weapon.Primary
-        local ammoType = (primary and primary.Ammo) or "Pistol"
-        local hardClipMax = 255
-        local curClip = weapon:Clip1()
-        local remaining = amount
-
-        if curClip < hardClipMax then
-            local toClip = math.min(hardClipMax - curClip, remaining)
-            weapon:SetClip1(curClip + toClip)
-            remaining = remaining - toClip
-        end
-
-        if remaining > 0 then
-            attacker:GiveAmmo(remaining, ammoType, true)
-        end
-    end
-
-    local function ShouldRewardBurn(target)
-        if not IsValid(target) then return false end
-        if target:IsPlayer() then return false end
-        if target:IsNPC() then return true end
-
-        local cls = target:GetClass()
-        if cls == "prop_physics" or cls == "prop_physics_multiplayer" or cls == "prop_dynamic" then
-            return true
-        end
-
-        return false
-    end
-
     local function StartAshDissolve(target, attacker, weapon, initialProgress)
         if not IsValid(target) then return end
         if IsValid(attacker) and target == attacker then return end
         if target.IsAshDissolving then return end
         if not IsTargetFlammable(target) then return end
-
-        if ShouldRewardBurn(target) and IsValid(attacker) and IsValid(weapon) then
-            GiveBurnAmmoToAttacker(attacker, weapon, 50)
-        end
 
         target.IsAshDissolving = true
         local originalColor = target:GetColor()
@@ -346,23 +336,12 @@ if SERVER then
 
     SWEP.StartAshDissolveServer = StartAshDissolve
     SWEP.ZeroRagdollVelocity = ZeroRagdollVelocity
-    SWEP.GiveBurnAmmoToAttacker = GiveBurnAmmoToAttacker
 end
 
 
 
 function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
-end
-
-function SWEP:Think()
-    if SERVER then
-        local owner = self:GetOwner()
-        local firing = IsValid(owner) and owner:KeyDown(IN_ATTACK) and self:Clip1() > 0
-        if self:GetNW2Bool("AshFiring", false) ~= firing then
-            self:SetNW2Bool("AshFiring", firing)
-        end
-    end
 end
 
 function SWEP:Precache()
@@ -386,12 +365,10 @@ function SWEP:PrimaryAttack()
     self:TakePrimaryAmmo(1)
 
     if CLIENT then
-        self.AshLocalFireUntil = CurTime() + 0.18
         self:StartFlameSound()
     end
 
     if SERVER then
-        self:SetNW2Bool("AshFiring", true)
         local owner = self:GetOwner()
         if not IsValid(owner) then return end
 
@@ -465,6 +442,7 @@ function SWEP:PrimaryAttack()
 end
 
 function SWEP:SecondaryAttack()
+    self:SetNextSecondaryFire(CurTime() + self.Secondary.Delay)
 end
 
 function SWEP:Reload()
@@ -478,9 +456,6 @@ function SWEP:Reload()
 end
 
 function SWEP:Holster()
-    if SERVER then
-        self:SetNW2Bool("AshFiring", false)
-    end
     if CLIENT then
         self:StopFlameSound()
     end
@@ -488,9 +463,6 @@ function SWEP:Holster()
 end
 
 function SWEP:OnRemove()
-    if SERVER then
-        self:SetNW2Bool("AshFiring", false)
-    end
     if CLIENT then
         self:StopFlameSound()
         if IsValid(self.AshWorldModel) then
@@ -501,78 +473,6 @@ function SWEP:OnRemove()
 end
 
 if CLIENT then
-    local GetAshMuzzlePosition
-    local nozzleGlowMat = Material("sprites/light_glow02_add")
-
-    local function GetAshNozzleHeat(wep)
-        local target = wep:GetNW2Bool("AshFiring", false) and 1 or 0
-        if wep.AshLocalFireUntil and wep.AshLocalFireUntil > CurTime() then
-            target = 1
-        end
-        local current = wep.AshVisualHeat or 0
-        local speed = target > current and 12 or 2.4
-        wep.AshVisualHeat = Lerp(math.Clamp(FrameTime() * speed, 0, 1), current, target)
-        return wep.AshVisualHeat
-    end
-
-    local function DrawAshFuelDisplay(wep, muzzlePos, aimVec)
-        if not muzzlePos or not aimVec then return end
-
-        local ammo = math.max(wep:Clip1(), 0)
-        local maxAmmo = math.max(wep.Primary.ClipSize, 1)
-        local fraction = math.Clamp(ammo / maxAmmo, 0, 1)
-        local heat = GetAshNozzleHeat(wep)
-        local low = fraction <= 0.2
-        local pulse = 0.5 + math.sin(CurTime() * 9) * 0.5
-        local accent = low and Color(255, 42, 24, 150 + pulse * 105) or Color(255, 132, 48, 245)
-        local numberColor = low and Color(255, 70 + pulse * 80, 45) or Color(255, 220, 175)
-        local aimAng = aimVec:Angle()
-        local right = aimAng:Right()
-        local up = aimAng:Up()
-        local panelPos = muzzlePos - aimVec * 38 + right * 11 + up * 5
-        local viewAng = EyeAngles()
-        local screenRight = viewAng:Right()
-        local screenUp = viewAng:Up()
-        local panelAng = screenRight:AngleEx(screenRight:Cross(-screenUp))
-
-        cam.Start3D2D(panelPos, panelAng, 0.04)
-            draw.RoundedBox(4, -64, -23, 128, 46, Color(5, 8, 11, 248))
-            surface.SetDrawColor(118, 70, 39, 255)
-            surface.DrawOutlinedRect(-64, -23, 128, 46, 1)
-            surface.SetDrawColor(accent)
-            surface.DrawRect(-60, -19, 4, 38)
-            draw.SimpleText("ASH // FUEL", "DermaDefaultBold", -51, -11, Color(205, 177, 150), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText(string.format("%03d / %03d", ammo, maxAmmo), "DermaDefaultBold", 55, -11, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-
-            for i = 1, 10 do
-                local filled = i <= math.ceil(fraction * 10)
-                local color
-                if filled then
-                    color = low and Color(255, 45, 25, 225) or Color(255, 126, 42, 245)
-                else
-                    color = Color(35, 42, 47, 245)
-                end
-                surface.SetDrawColor(color)
-                surface.DrawRect(-51 + (i - 1) * 10, 5, 8, 5)
-            end
-
-            local status = heat > 0.3 and "NOZZLE HOT" or (low and "LOW FUEL" or "SYSTEM READY")
-            local statusColor = heat > 0.3 and Color(255, 90, 35) or (low and numberColor or Color(145, 155, 155))
-            draw.SimpleText(status, "DermaDefault", -50, 16, statusColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        cam.End3D2D()
-
-        if heat > 0.015 then
-            local outer = 3 + heat * 8
-            local inner = 1.5 + heat * 4
-            local alpha = math.floor(heat * 210)
-            render.SetMaterial(nozzleGlowMat)
-            render.DrawSprite(muzzlePos + aimVec * 1.5, outer * 2, outer * 2, Color(255, 38, 8, alpha))
-            render.DrawSprite(muzzlePos + aimVec * 2.2, inner * 2, inner * 2, Color(255, 155, 62, math.floor(alpha * 0.9)))
-        end
-
-
-    end
-
     function SWEP:DrawWorldModel()
         if not IsValid(self.AshWorldModel) then
             self.AshWorldModel = ClientsideModel(self.WorldModel, RENDERGROUP_OPAQUE)
@@ -607,20 +507,6 @@ if CLIENT then
         end
 
         self.AshWorldModel:DrawModel()
-
-        if IsValid(owner) and owner ~= LocalPlayer() and GetAshMuzzlePosition then
-            local muzzlePos = GetAshMuzzlePosition(owner)
-            if muzzlePos then
-                DrawAshFuelDisplay(self, muzzlePos, owner:GetAimVector())
-            end
-        end
-    end
-
-    function SWEP:ViewModelDrawn(vm)
-        local owner = self:GetOwner()
-        if not IsValid(owner) or owner ~= LocalPlayer() then return end
-        if not GetAshMuzzlePosition then return end
-        DrawAshFuelDisplay(self, GetAshMuzzlePosition(owner, vm), owner:GetAimVector())
     end
 
     local ashMat = Material("particle/smokesprites_0001")
@@ -1811,7 +1697,7 @@ if CLIENT then
                 if cell then
                     for i = 1, #cell do
                         local record = cell[i]
-                        if record.deathTime > now and now - record.lastKick > 0.3 then
+                        if record.deathTime > now and not record.sucking and now - record.lastKick > 0.3 then
                             local particle = record.particle
                             local particlePos
                             local ok = pcall(function()
@@ -1864,6 +1750,192 @@ if CLIENT then
         end
 
         return kicked
+    end
+
+    local SuctionActiveRecords = {}
+    local SuctionStartAccum = 0
+
+    local function RestoreSuctionParticle(record)
+        if not record then return end
+        record.sucking = false
+        record.lastKick = CurTime()
+
+        local particle = record.particle
+        if not particle then return end
+
+        pcall(function()
+            particle:SetGravity(Vector(0, 0, -0.5))
+            particle:SetAirResistance(400)
+            particle:SetCollide(true)
+            particle:SetBounce(0.01)
+        end)
+    end
+
+    local function ResetSuction()
+        for i = #SuctionActiveRecords, 1, -1 do
+            RestoreSuctionParticle(SuctionActiveRecords[i])
+            SuctionActiveRecords[i] = nil
+        end
+        SuctionStartAccum = 0
+    end
+
+    local function SuckGroundAsh(ply, muzzlePos, aimVec, dt, weapon)
+        if not IsValid(ply) or not IsValid(weapon) then
+            ResetSuction()
+            return
+        end
+
+        local maxAmmo = math.max(weapon.Primary.ClipSize or 0, 0)
+        local currentAmmo = math.max(weapon:Clip1(), 0)
+        if currentAmmo >= maxAmmo then
+            ResetSuction()
+            return
+        end
+
+        local now = CurTime()
+        local targetPos = muzzlePos - aimVec * 3
+        local completed = 0
+        local active = 0
+
+        for i = #SuctionActiveRecords, 1, -1 do
+            local record = SuctionActiveRecords[i]
+            if not record or record.deathTime <= now then
+                table.remove(SuctionActiveRecords, i)
+            else
+                local particlePos
+                local ok = pcall(function()
+                    particlePos = record.particle:GetPos()
+                end)
+
+                if not ok or not particlePos then
+                    record.deathTime = now
+                    table.remove(SuctionActiveRecords, i)
+                else
+                    local delta = targetPos - particlePos
+                    local distance = delta:Length()
+
+                    if distance <= 18 then
+                        pcall(function()
+                            record.particle:SetDieTime(0.01)
+                        end)
+                        record.deathTime = now
+                        record.sucking = false
+                        completed = completed + 1
+                        table.remove(SuctionActiveRecords, i)
+                    elseif now - record.suckStarted > 0.9 then
+                        RestoreSuctionParticle(record)
+                        table.remove(SuctionActiveRecords, i)
+                    else
+                        local direction = delta:GetNormalized()
+                        local swirl = direction:Cross(Vector(0, 0, 1))
+                        if swirl:LengthSqr() < 0.001 then
+                            swirl = aimVec:Angle():Right()
+                        end
+                        swirl:Normalize()
+
+                        local wave = math.sin(now * 16 + record.suckPhase)
+                        local side = swirl * wave * math.min(5, distance * 0.025)
+                        local step = math.Clamp(dt * 7.5, 0.025, 0.32)
+                        local nextPos = particlePos + delta * step + side
+
+                        pcall(function()
+                            record.particle:SetPos(nextPos)
+                            record.particle:SetVelocity(direction * math.Clamp(distance * 3.5, 110, 620) + swirl * wave * 26)
+                            record.particle:SetGravity(Vector(0, 0, 0))
+                            record.particle:SetAirResistance(1)
+                            record.particle:SetCollide(false)
+                        end)
+
+                        record.pos = nextPos
+                        active = active + 1
+                    end
+                end
+            end
+        end
+
+        if completed > 0 then
+            for i = 1, completed do
+                net.Start("AshPistol_SuckAsh")
+                net.WriteUInt(1, 4)
+                net.SendToServer()
+            end
+
+            local em = GetPersistentAshEmitter()
+            if em then
+                for i = 1, math.min(completed * 2, 8) do
+                    local spark = em:Add(emberMat, targetPos + VectorRand() * 3)
+                    if spark then
+                        local direction = (aimVec * -0.35 + VectorRand() * 0.8):GetNormalized()
+                        spark:SetVelocity(direction * math.Rand(24, 70))
+                        spark:SetDieTime(math.Rand(0.12, 0.25))
+                        spark:SetStartAlpha(math.Rand(170, 240))
+                        spark:SetEndAlpha(0)
+                        spark:SetStartSize(math.Rand(0.8, 1.6))
+                        spark:SetEndSize(0)
+                        spark:SetColor(255, math.random(115, 185), math.random(45, 85))
+                        spark:SetGravity(Vector(0, 0, -25))
+                        spark:SetAirResistance(18)
+                    end
+                end
+            end
+        end
+
+        local room = maxAmmo - currentAmmo - completed - active
+        if room <= 0 or active >= 6 then return end
+
+        SuctionStartAccum = SuctionStartAccum + dt * 8
+        local startBudget = math.min(math.floor(SuctionStartAccum), 2)
+        if startBudget <= 0 then return end
+        SuctionStartAccum = SuctionStartAccum - startBudget
+
+        local center = ply:GetPos() + Vector(0, 0, 42)
+        local radiusSqr = 270 * 270
+        local cx = math.floor(center.x / GROUND_CELL_SIZE)
+        local cy = math.floor(center.y / GROUND_CELL_SIZE)
+        local started = 0
+
+        for dx = -3, 3 do
+            for dy = -3, 3 do
+                local cell = GroundHash[(cx + dx) .. "_" .. (cy + dy)]
+                if cell then
+                    for i = 1, #cell do
+                        local record = cell[i]
+                        if record.deathTime > now and not record.sucking and now - record.lastKick > 0.25 then
+                            local particlePos
+                            local ok = pcall(function()
+                                particlePos = record.particle:GetPos()
+                            end)
+
+                            if ok and particlePos then
+                                local offset = particlePos - center
+                                local distanceSqr = offset:LengthSqr()
+                                if distanceSqr <= radiusSqr then
+                                    local forwardDot = 0
+                                    if distanceSqr > 0.01 then
+                                        forwardDot = aimVec:Dot(offset / math.sqrt(distanceSqr))
+                                    end
+
+                                    if forwardDot > -0.72 then
+                                        record.sucking = true
+                                        record.suckStarted = now
+                                        record.suckPhase = math.Rand(0, math.pi * 2)
+                                        record.lastKick = now
+                                        SuctionActiveRecords[#SuctionActiveRecords + 1] = record
+                                        started = started + 1
+                                        active = active + 1
+                                        if started >= startBudget or active >= 6 then
+                                            return
+                                        end
+                                    end
+                                end
+                            else
+                                record.deathTime = now
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
 
     local function SpawnFootstepAsh(pos, velocity, amount)
@@ -1990,8 +2062,8 @@ if CLIENT then
         StreamFiringUntil = RealTime() + 0.2
     end)
 
-    GetAshMuzzlePosition = function(ply, viewModel)
-        local vm = IsValid(viewModel) and viewModel or ply:GetViewModel()
+    local function GetMuzzlePosition(ply)
+        local vm = ply:GetViewModel()
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
             local pos, ang = vm:GetBonePosition(0)
             if pos and ang then
@@ -2019,8 +2091,6 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
-
-
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then return end
@@ -2032,6 +2102,7 @@ if CLIENT then
             StreamHazeData = nil
             StreamAshAccum = 0
             StreamSmokeAccum = 0
+            ResetSuction()
             if StreamEmitter then
                 StreamEmitter:Finish()
                 StreamEmitter = nil
@@ -2040,6 +2111,48 @@ if CLIENT then
         end
 
         local isFiring = StreamFiringUntil > RealTime()
+        local maxAmmo = math.max(wep.Primary.ClipSize or 0, 0)
+        local isSucking = ply:KeyDown(IN_ATTACK2) and wep:Clip1() < maxAmmo
+
+        local nowRT = RealTime()
+        local dt = nowRT - StreamLastUpdate
+        StreamLastUpdate = nowRT
+        if dt < 0 then dt = 0 end
+        if dt > 0.1 then dt = 0.1 end
+
+        local muzzlePos = GetMuzzlePosition(ply)
+        local aimVec = StreamAimVector or ply:GetAimVector()
+
+        if not isFiring and not isSucking then
+            StreamAimVector = nil
+            StreamHazeData = nil
+            StreamAshAccum = 0
+            StreamSmokeAccum = 0
+            wep:StopFlameSound()
+            ResetSuction()
+            if StreamEmitter then
+                StreamEmitter:Finish()
+                StreamEmitter = nil
+            end
+            return
+        end
+
+        if isSucking then
+            SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
+            local suctionLight = DynamicLight(ply:EntIndex() + 3072)
+            if suctionLight then
+                suctionLight.pos = muzzlePos
+                suctionLight.r = 155
+                suctionLight.g = 185
+                suctionLight.b = 210
+                suctionLight.brightness = 0.35
+                suctionLight.Decay = 500
+                suctionLight.Size = 72
+                suctionLight.DieTime = CurTime() + 0.06
+            end
+        else
+            ResetSuction()
+        end
 
         if not isFiring then
             StreamAimVector = nil
@@ -2055,17 +2168,7 @@ if CLIENT then
         end
 
         wep:StartFlameSound()
-
         local throttle = GetGlobalThrottle()
-
-        local nowRT = RealTime()
-        local dt = nowRT - StreamLastUpdate
-        StreamLastUpdate = nowRT
-        if dt < 0 then dt = 0 end
-        if dt > 0.1 then dt = 0.1 end
-
-        local muzzlePos = GetAshMuzzlePosition(ply, ply:GetViewModel())
-        local aimVec = StreamAimVector or ply:GetAimVector()
         StreamHazeData = {
             pos = muzzlePos,
             direction = aimVec,
