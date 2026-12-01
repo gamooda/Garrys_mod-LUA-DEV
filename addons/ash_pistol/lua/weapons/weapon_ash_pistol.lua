@@ -4,7 +4,7 @@ SWEP.Base = "weapon_base"
 SWEP.PrintName = "Ashen Dissolver"
 SWEP.Author = "OpenAI"
 SWEP.Instructions = "LMB: spray flames."
-SWEP.Category = "Other"
+SWEP.Category = "#spawnmenu.category.other"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
 
@@ -19,9 +19,13 @@ SWEP.Secondary.DefaultClip = -1
 SWEP.Secondary.Automatic = false
 SWEP.Secondary.Ammo = "none"
 
-SWEP.ViewModel = "models/weapons/v_pistol.mdl"
+SWEP.ViewModel = "models/weapons/c_pistol.mdl"
 SWEP.WorldModel = "models/weapons/w_pistol.mdl"
-SWEP.UseHands = false
+SWEP.ViewModelFOV = 62
+SWEP.ViewModelFlip = false
+SWEP.UseHands = true
+SWEP.BobScale = 1.0
+SWEP.SwayScale = 1.0
 SWEP.DrawAmmo = true
 SWEP.IconOverride = "entities/weapon_ash_pistol.png"
 SWEP.DrawWeaponInfoBox = false
@@ -323,36 +327,7 @@ if SERVER then
     SWEP.GiveBurnAmmoToAttacker = GiveBurnAmmoToAttacker
 end
 
-function SWEP:DrawWeaponSelection(x, y, wide, tall, alpha)
-    local size = math.min(wide, tall) * 0.88
-    local ox = x + (wide - size) * 0.5
-    local oy = y + (tall - size) * 0.5
-    local opacity = alpha or 255
 
-    local function drawPoly(points, color)
-        local vertices = {}
-        for i, point in ipairs(points) do
-            vertices[i] = {
-                x = ox + point[1] * size / 100,
-                y = oy + point[2] * size / 100
-            }
-        end
-        surface.SetDrawColor(color.r, color.g, color.b, opacity)
-        surface.DrawPoly(vertices)
-    end
-
-    drawPoly({{77, 35}, {91, 27}, {87, 43}, {100, 39}, {91, 55}, {99, 58}, {84, 65}, {76, 57}}, Color(224, 75, 32))
-    drawPoly({{80, 39}, {91, 35}, {87, 47}, {97, 44}, {88, 56}, {80, 54}}, Color(255, 166, 53))
-    drawPoly({{84, 42}, {91, 40}, {87, 49}, {82, 51}}, Color(255, 224, 112))
-    drawPoly({{17, 39}, {29, 34}, {80, 34}, {86, 39}, {86, 57}, {66, 61}, {59, 82}, {43, 87}, {45, 62}, {18, 58}}, Color(202, 213, 225))
-    drawPoly({{27, 39}, {78, 39}, {80, 48}, {28, 48}}, Color(65, 78, 94))
-    drawPoly({{37, 59}, {61, 59}, {56, 75}, {45, 91}, {31, 87}, {35, 72}}, Color(65, 78, 94))
-    drawPoly({{40, 65}, {53, 65}, {49, 75}, {41, 85}, {36, 83}}, Color(139, 155, 174))
-    drawPoly({{20, 37}, {27, 29}, {35, 30}, {34, 39}}, Color(139, 155, 174))
-    surface.SetDrawColor(237, 243, 250, opacity)
-    surface.DrawLine(ox + size * 0.31, oy + size * 0.53, ox + size * 0.77, oy + size * 0.53)
-    surface.DrawLine(ox + size * 0.40, oy + size * 0.73, ox + size * 0.49, oy + size * 0.75)
-end
 
 function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
@@ -471,7 +446,20 @@ end
 if CLIENT then
     local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
+    local fireGlowMat = Material("effects/fire_cloud1")
+    if fireGlowMat:IsError() then
+        fireGlowMat = emberMat
+    end
+    local weaponIconMat = Material("entities/weapon_ash_pistol.png", "smooth")
     local flameMats = {}
+
+    function SWEP:DrawWeaponSelection(x, y, wide, tall, alpha)
+        local padding = math.min(wide, tall) * 0.08
+        local size = math.min(wide - padding * 2, tall - padding * 2)
+        surface.SetMaterial(weaponIconMat)
+        surface.SetDrawColor(255, 255, 255, alpha or 255)
+        surface.DrawTexturedRect(x + (wide - size) * 0.5, y + (tall - size) * 0.5, size, size)
+    end
 
     local candidateFlames = {
         "sprites/flamelet1",
@@ -935,17 +923,17 @@ if CLIENT then
 
         ash:SetVelocity(Vector(math.Rand(-6, 6), math.Rand(-6, 6), math.Rand(-18, -6)))
         ash:SetDieTime(dieTime)
-        ash:SetStartAlpha(math.Rand(200, 245))
+        ash:SetStartAlpha(math.Rand(205, 245))
         ash:SetEndAlpha(0)
-        ash:SetStartSize(math.Rand(1.6, 3.2) * scale)
-        ash:SetEndSize(math.Rand(1.4, 2.6) * scale)
+        ash:SetStartSize(math.Rand(2.0, 3.8) * scale)
+        ash:SetEndSize(math.Rand(1.8, 3.0) * scale)
         ash:SetRoll(math.Rand(0, 360))
         ash:SetRollDelta(math.Rand(-2, 2))
         ash:SetGravity(Vector(0, 0, -120))
         ash:SetAirResistance(15)
         ash:SetCollide(true)
         ash:SetBounce(0.01)
-        local shade = math.random(22, 60)
+        local shade = math.random(48, 88)
         ash:SetColor(shade, shade, shade)
 
     end
@@ -973,13 +961,13 @@ if CLIENT then
 
         ash:SetVelocity(Vector(math.Rand(-0.8, 0.8), math.Rand(-0.8, 0.8), math.Rand(-0.3, 0.4)))
         ash:SetDieTime(dieTime)
-        ash:SetStartAlpha(math.Rand(210, 250))
+        ash:SetStartAlpha(math.Rand(200, 235))
         ash:SetEndAlpha(0)
-        ash:SetStartSize(math.Rand(2.0, 4.5))
-        ash:SetEndSize(math.Rand(1.8, 3.8))
+        ash:SetStartSize(math.Rand(3.2, 5.8))
+        ash:SetEndSize(math.Rand(2.6, 4.6))
         ash:SetRoll(math.Rand(0, 360))
         ash:SetRollDelta(0)
-        local shade = math.random(20, 55)
+        local shade = math.random(62, 100)
         ash:SetColor(shade, shade, shade)
         ash:SetGravity(Vector(0, 0, -0.5))
         ash:SetAirResistance(400)
@@ -1224,21 +1212,21 @@ if CLIENT then
                 dlight.r = 255
                 dlight.g = math.random(105, 145)
                 dlight.b = math.random(25, 45)
-                dlight.brightness = math.Clamp((1.3 + state.sizeScale * 1.4) * intensity * entry.lod * CurrentThrottle, 0.2, 3.4)
-                dlight.Decay = 1000
-                dlight.Size = math.Clamp((140 + state.sizeScale * 190) * (0.65 + 0.35 * intensity), 110, 400)
+                dlight.brightness = math.Clamp((1.8 + state.sizeScale * 1.8) * intensity * entry.lod * CurrentThrottle, 0.25, 4.2)
+                dlight.Decay = 1200
+                dlight.Size = math.Clamp((170 + state.sizeScale * 210) * (0.7 + 0.3 * intensity), 130, 440)
                 dlight.DieTime = CurTime() + 0.1
             end
         end
 
         if granted <= 0 then return end
 
-        local ashChance = 0.45
+        local ashChance = 0.52
         if CurrentThrottle < 0.5 then
-            ashChance = ashChance * 0.5
+            ashChance = ashChance * 0.6
         end
 
-        local flameChance = 0.88 * fireIntensity
+        local flameChance = 0.96 * fireIntensity
         local emberChance = progress < 0.72 and fireIntensity > 0.1 and 0.15 or 0
 
         for i = 1, granted do
@@ -1248,19 +1236,36 @@ if CLIENT then
                 local fMat = flameMats[math.random(1, #flameMats)]
                 local flame = state.emitter:Add(fMat, spawnPos)
                 if flame then
-                    local fScale = state.sizeScale * (0.4 + 0.6 * fireIntensity)
-                    local vScale = math.Clamp(fScale, 0.15, 1.2)
-                    flame:SetVelocity(Vector(math.Rand(-3, 3) * vScale, math.Rand(-3, 3) * vScale, math.Rand(6, 20) * vScale))
-                    flame:SetDieTime(math.Rand(0.14, 0.32) * math.Clamp(0.6 + fScale * 0.4, 0.5, 1.15))
-                    flame:SetStartAlpha(math.Rand(150, 225) * fireIntensity)
+                    local fScale = math.Clamp(state.sizeScale * (0.55 + 0.65 * fireIntensity), 0.45, 1.65)
+                    local vScale = math.Clamp(fScale, 0.2, 1.35)
+                    flame:SetVelocity(Vector(math.Rand(-5, 5) * vScale, math.Rand(-5, 5) * vScale, math.Rand(12, 28) * vScale))
+                    flame:SetDieTime(math.Rand(0.22, 0.4) * math.Clamp(0.65 + fScale * 0.3, 0.65, 1.2))
+                    flame:SetStartAlpha(math.Rand(195, 250) * fireIntensity)
                     flame:SetEndAlpha(0)
-                    flame:SetStartSize(math.Rand(2.2, 4.8) * math.Clamp(fScale, 0.16, 1.25))
-                    flame:SetEndSize(math.Rand(0.5, 1.5) * math.Clamp(fScale, 0.12, 1.0))
+                    flame:SetStartSize(math.Rand(4.0, 7.5) * math.Clamp(fScale, 0.5, 1.5))
+                    flame:SetEndSize(math.Rand(1.2, 3.0) * math.Clamp(fScale, 0.4, 1.3))
                     flame:SetRoll(math.Rand(0, 360))
                     flame:SetRollDelta(math.Rand(-3, 3))
-                    flame:SetColor(255, math.random(120, 210), math.random(40, 100))
-                    flame:SetGravity(Vector(0, 0, 18 * vScale))
-                    flame:SetAirResistance(55)
+                    flame:SetColor(255, math.random(145, 225), math.random(55, 115))
+                    flame:SetGravity(Vector(0, 0, 24 * vScale))
+                    flame:SetAirResistance(48)
+                end
+            end
+
+            if fireIntensity > 0.08 and math.random() < 0.13 * fireIntensity then
+                local glow = state.emitter:Add(fireGlowMat, spawnPos + Vector(0, 0, 2))
+                if glow then
+                    glow:SetVelocity(Vector(math.Rand(-5, 5), math.Rand(-5, 5), math.Rand(10, 22)))
+                    glow:SetDieTime(math.Rand(0.24, 0.42))
+                    glow:SetStartAlpha(math.Rand(95, 145) * fireIntensity)
+                    glow:SetEndAlpha(0)
+                    glow:SetStartSize(math.Rand(11, 17) * math.max(0.5, state.sizeScale))
+                    glow:SetEndSize(math.Rand(22, 34) * math.max(0.5, state.sizeScale))
+                    glow:SetRoll(math.Rand(0, 360))
+                    glow:SetRollDelta(math.Rand(-1.5, 1.5))
+                    glow:SetColor(255, math.random(75, 115), math.random(25, 55))
+                    glow:SetGravity(Vector(0, 0, 12))
+                    glow:SetAirResistance(65)
                 end
             end
 
@@ -1276,13 +1281,13 @@ if CLIENT then
                         ash:SetDieTime(math.Rand(0.6, 1.2))
                         ash:SetStartAlpha(math.Rand(150, 220) * math.max(0.3, fireIntensity))
                         ash:SetEndAlpha(0)
-                        ash:SetStartSize(math.Rand(1.2, 2.5) * aScale)
-                        ash:SetEndSize(math.Rand(0.4, 1.2) * aScale)
+                        ash:SetStartSize(math.Rand(1.8, 3.2) * aScale)
+                        ash:SetEndSize(math.Rand(0.7, 1.6) * aScale)
                         ash:SetRoll(math.Rand(0, 360))
                         ash:SetRollDelta(math.Rand(-2.5, 2.5))
                         ash:SetGravity(Vector(math.Rand(-5, 5), math.Rand(-5, 5), 10))
                         ash:SetAirResistance(45)
-                        local shade = math.random(22, 60)
+                        local shade = math.random(48, 88)
                         ash:SetColor(shade, shade, shade)
                     end
                 end
