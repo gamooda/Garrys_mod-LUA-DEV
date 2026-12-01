@@ -5,7 +5,7 @@
 	"$translucent"			1
 	
 	//Local Variables
-	"$maxAmmo"			150
+	"$maxAmmo"			200
 	"$minAngle"			50
 	"$arc"				260	
 	"$ammo"				0
