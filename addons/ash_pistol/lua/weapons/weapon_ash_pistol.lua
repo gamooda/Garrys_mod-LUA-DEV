@@ -19,22 +19,22 @@ SWEP.Secondary.DefaultClip = -1
 SWEP.Secondary.Automatic = false
 SWEP.Secondary.Ammo = "none"
 
-SWEP.ViewModel = "models/weapons/c_pistol.mdl"
-SWEP.WorldModel = "models/weapons/w_pistol.mdl"
-SWEP.ViewModelFOV = 62
+SWEP.ViewModel = "models/weapons/c_flamethr0wer.mdl"
+SWEP.WorldModel = "models/weapons/w_flamethr0wer.mdl"
+SWEP.ViewModelFOV = 75
 SWEP.ViewModelFlip = false
-SWEP.UseHands = true
+SWEP.UseHands = false
 SWEP.BobScale = 1.0
 SWEP.SwayScale = 1.0
 SWEP.DrawAmmo = true
-SWEP.IconOverride = "entities/weapon_pistol.png"
+SWEP.IconOverride = "entities/weapon_ash_pistol.png"
 SWEP.DrawWeaponInfoBox = false
 SWEP.BounceWeaponIcon = false
 SWEP.DrawCrosshair = true
 
 SWEP.Slot = 1
 SWEP.SlotPos = 1
-SWEP.HoldType = "pistol"
+SWEP.HoldType = "shotgun"
 
 SWEP.Sounds = {
     Empty = Sound("Weapon_Pistol.Empty"),
@@ -489,6 +489,7 @@ if CLIENT then
     end
     local flameMats = {}
 
+    killicon.Add("weapon_ash_pistol", "effects/killicons/weapon_ash_pistol", color_white)
     SWEP.WepSelectIcon = surface.GetTextureID("weapons/swep")
 
     local candidateFlames = {
@@ -1847,11 +1848,12 @@ if CLIENT then
     local function GetMuzzlePosition(ply)
         local vm = ply:GetViewModel()
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
-            local att = vm:GetAttachment(1)
-            if att and att.Pos then
-                local dist = att.Pos:DistToSqr(ply:EyePos())
-                if dist > 4 and dist < 2500 then
-                    return att.Pos
+            local pos, ang = vm:GetBonePosition(0)
+            if pos and ang then
+                local muzzlePos = pos + ang:Forward() * -6 + ang:Right() * 3.5 + ang:Up() * 20
+                local dist = muzzlePos:DistToSqr(ply:EyePos())
+                if dist > 4 and dist < 3600 then
+                    return muzzlePos
                 end
             end
         end
