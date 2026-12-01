@@ -1168,8 +1168,8 @@ if CLIENT then
         local sampleMode = 1
 
         if not isCharacter then
-            samplePool = BuildCollisionSurfacePool(ent, 64)
-            if samplePool and #samplePool >= 8 then
+            samplePool = BuildCollisionSurfacePool(ent, 32)
+            if samplePool and #samplePool > 0 then
                 sampleMode = 3
             else
                 local meshData = GetModelTriangles(ent:GetModel())
@@ -1431,7 +1431,7 @@ if CLIENT then
                 local ember = state.emitter:Add(emberMat, spawnPos)
                 if ember then
                     local eScale = math.Clamp(state.sizeScale, 0.25, 1.2)
-                    ember:SetVelocity(Vector(math.Rand(-8, 8) * eScale, math.Rand(-8, 8) * eScale, math.Rand(10, 28) * eScale))
+                    ember:SetVelocity(Vector(math.Rand(-8, 8) * eScale, math.Rand(-8, 8) * eScale, math.Rand(10, 28) * eScale) + normalPush)
                     ember:SetDieTime(math.Rand(0.3, 0.7))
                     ember:SetStartAlpha(255 * fireIntensity)
                     ember:SetEndAlpha(0)
