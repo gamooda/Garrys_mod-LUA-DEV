@@ -528,31 +528,35 @@ if CLIENT then
         local numberColor = low and Color(255, 70 + pulse * 80, 45) or Color(255, 220, 175)
         local right = aimVec:Angle():Right()
         local up = aimVec:Angle():Up()
-        local panelPos = muzzlePos - aimVec * 25 + right * 7 + up * 5
-        local panelAng = (EyePos() - panelPos):Angle()
+        local panelPos = muzzlePos - aimVec * 48 + right * 12 - up * 3
+        local panelAng = (panelPos - EyePos()):GetNormalized():Angle()
+        panelAng:RotateAroundAxis(panelAng:Up(), -90)
+        panelAng:RotateAroundAxis(panelAng:Forward(), 90)
 
-        cam.Start3D2D(panelPos, panelAng, 0.032)
-            draw.RoundedBox(3, -43, -16, 86, 32, Color(7, 10, 13, 242))
-            surface.SetDrawColor(105, 66, 39, 255)
-            surface.DrawOutlinedRect(-43, -16, 86, 32, 1)
+        render.OverrideDepthEnable(true, false)
+        cam.Start3D2D(panelPos, panelAng, 0.045)
+            draw.RoundedBox(4, -62, -21, 124, 42, Color(5, 8, 11, 248))
+            surface.SetDrawColor(115, 66, 36, 255)
+            surface.DrawOutlinedRect(-62, -21, 124, 42, 1)
             surface.SetDrawColor(accent)
-            surface.DrawRect(-40, -13, 3, 26)
-            draw.SimpleText("ASH // FUEL", "DermaDefaultBold", -34, -8, Color(195, 170, 145), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText(string.format("%03d", ammo), "DermaLarge", 36, -8, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            surface.DrawRect(-58, -17, 4, 34)
+            draw.SimpleText("ASH // FUEL", "DermaDefaultBold", -49, -11, Color(205, 177, 150), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(string.format("%03d", ammo), "DermaLarge", 53, -10, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
             for i = 1, 10 do
                 local filled = i <= math.ceil(fraction * 10)
                 local color
                 if filled then
-                    color = low and Color(255, 45, 25, 210) or Color(255, 126, 42, 235)
+                    color = low and Color(255, 45, 25, 225) or Color(255, 126, 42, 245)
                 else
-                    color = Color(38, 43, 47, 240)
+                    color = Color(35, 42, 47, 245)
                 end
                 surface.SetDrawColor(color)
-                surface.DrawRect(-35 + (i - 1) * 7, 8, 5, 4)
+                surface.DrawRect(-48 + (i - 1) * 9, 12, 7, 5)
             end
-            surface.SetDrawColor(heat > 0.15 and Color(255, 70, 18, 210) or Color(72, 80, 82, 200))
-            surface.DrawRect(24, 12, 10, 1)
+            surface.SetDrawColor(heat > 0.15 and Color(255, 70, 18, 230) or Color(72, 80, 82, 220))
+            surface.DrawRect(37, 15, 10, 2)
         cam.End3D2D()
+        render.OverrideDepthEnable(false, false)
 
         if heat > 0.015 then
             local outer = 3 + heat * 8
