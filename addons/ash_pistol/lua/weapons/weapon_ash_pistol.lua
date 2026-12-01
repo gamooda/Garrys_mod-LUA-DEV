@@ -489,7 +489,7 @@ if CLIENT then
     end
     local flameMats = {}
 
-    killicon.Add("weapon_ash_pistol", "effects/killicons/weapon_ash_pistol", color_white)
+    killicon.Add("weapon_ash_pistol", "entities/weapon_ash_pistol.png", color_white)
     SWEP.WepSelectIcon = surface.GetTextureID("weapons/swep")
 
     local candidateFlames = {
@@ -1858,9 +1858,20 @@ if CLIENT then
             end
         end
 
+        local handId = ply:LookupAttachment("anim_attachment_rh")
+        if handId and handId > 0 then
+            local hand = ply:GetAttachment(handId)
+            if hand and hand.Pos and hand.Ang then
+                return hand.Pos
+                    + hand.Ang:Forward() * 28
+                    + hand.Ang:Right() * 0.3
+                    + hand.Ang:Up() * 4.5
+            end
+        end
+
         local eyePos = ply:EyePos()
-        local ang = ply:EyeAngles()
-        return eyePos + ang:Forward() * 26 + ang:Right() * 7 - ang:Up() * 5
+        local aim = ply:EyeAngles()
+        return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
