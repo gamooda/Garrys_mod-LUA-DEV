@@ -472,6 +472,8 @@ function SWEP:OnRemove()
     end
 end
 
+if CLIENT then
+    local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
     local fireGlowMat = Material("effects/fire_cloud1")
     if fireGlowMat:IsError() then
