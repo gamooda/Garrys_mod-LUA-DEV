@@ -3,7 +3,7 @@ AddCSLuaFile()
 SWEP.Base = "weapon_base"
 SWEP.PrintName = "Ashen Dissolver"
 SWEP.Author = "OpenAI"
-SWEP.Instructions = "LMB: spray flames."
+SWEP.Instructions = "LMB: spray flames. RMB: draw in ash."
 SWEP.Category = "#spawnmenu.category.other"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
@@ -541,6 +541,10 @@ if CLIENT then
     if smokeMat:IsError() then smokeMat = ashMat end
     local emberMat = Material("sprites/light_glow02_add")
     local heatWaveMat = Material("sprites/heatwave")
+    local suctionWindMat = Material("trails/smoke")
+    if suctionWindMat:IsError() then suctionWindMat = Material("trails/laser") end
+    if suctionWindMat:IsError() then suctionWindMat = Material("cable/blue_elec") end
+    if suctionWindMat:IsError() then suctionWindMat = emberMat end
     local fireGlowMat = Material("effects/fire_cloud1")
     if fireGlowMat:IsError() then
         fireGlowMat = emberMat
@@ -2412,6 +2416,7 @@ if CLIENT then
     local StreamAimVector = nil
     local StreamHazeData = nil
     local StreamImpactLast = 0
+    local SuctionWindData = nil
 
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
@@ -2496,13 +2501,18 @@ if CLIENT then
 
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() then return end
+        if not IsValid(ply) or not ply:Alive() then
+            SuctionWindData = nil
+            ResetSuction()
+            return
+        end
 
         local wep = ply:GetActiveWeapon()
         if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
             StreamFiringUntil = 0
             StreamAimVector = nil
             StreamHazeData = nil
+            SuctionWindData = nil
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             ResetSuction()
@@ -2514,7 +2524,8 @@ if CLIENT then
         end
 
         local isFiring = StreamFiringUntil > RealTime()
-        local isSucking = ply:KeyDown(IN_ATTACK2) and GetSuctionAmmoRoom(ply, wep) > 0
+        local isSuctionHeld = ply:KeyDown(IN_ATTACK2)
+        local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
 
         local nowRT = RealTime()
         local dt = nowRT - StreamLastUpdate
@@ -2523,9 +2534,19 @@ if CLIENT then
         if dt > 0.1 then dt = 0.1 end
 
         local muzzlePos = GetMuzzlePosition(ply)
-        local aimVec = StreamAimVector or ply:GetAimVector()
+        local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
 
-        if not isFiring and not isSucking then
+        if isSuctionHeld then
+            SuctionWindData = {
+                pos = muzzlePos,
+                direction = aimVec,
+                untilTime = nowRT + 0.12
+            }
+        else
+            SuctionWindData = nil
+        end
+
+        if not isFiring and not isSuctionHeld then
             StreamAimVector = nil
             StreamHazeData = nil
             StreamAshAccum = 0
@@ -2546,12 +2567,12 @@ if CLIENT then
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
             if suctionLight then
                 suctionLight.pos = muzzlePos
-                suctionLight.r = 255
-                suctionLight.g = 190
-                suctionLight.b = 125
-                suctionLight.brightness = 0.48
-                suctionLight.Decay = 650
-                suctionLight.Size = 82
+                suctionLight.r = 190
+                suctionLight.g = 220
+                suctionLight.b = 255
+                suctionLight.brightness = 0.52
+                suctionLight.Decay = 850
+                suctionLight.Size = 112
                 suctionLight.DieTime = CurTime() + 0.06
             end
         else
@@ -2726,6 +2747,107 @@ if CLIENT then
                     render.DrawSprite(particlePos, 4.5, 4.5, Color(255, 235, 190, math.floor(215 * fade)))
                 end
             end
+        end
+    end)
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionWind", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or not SuctionWindData then return end
+
+        local now = RealTime()
+        local data = SuctionWindData
+        if data.untilTime <= now then
+            SuctionWindData = nil
+            return
+        end
+
+        local pos = data.pos
+        local direction = data.direction
+        if not pos or not direction or direction:LengthSqr() < 0.1 then return end
+
+        local angle = direction:Angle()
+        local right = angle:Right()
+        local up = angle:Up()
+        local fade = math.Clamp((data.untilTime - now) / 0.12, 0, 1)
+        local scroll = (now * -1.7) % 1000
+
+        render.SetMaterial(suctionWindMat)
+
+        for strand = 1, 5 do
+            local phase = now * 2.45 + strand * math.pi * 0.4
+            render.StartBeam(9)
+
+            for step = 0, 8 do
+                local t = step / 8
+                local distance = 12 + t * 188
+                local angleOffset = phase + t * 5.8
+                local pulse = 0.82 + math.sin(now * 5.2 + t * 8 + strand) * 0.18
+                local radius = (2.5 + t * 18.5) * pulse
+                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+                local turbulence = right * math.sin(now * 3.1 + t * 11 + strand * 2) * (t * 2.2)
+                    + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
+                local point = pos + direction * distance + radial * radius + turbulence
+                local width = (1.1 + math.sin(t * math.pi) * 5.2) * (1 - t * 0.16)
+                local alpha = math.floor((16 + math.sin(t * math.pi) * 64) * fade)
+                local tint = Color(205, 224, 238, alpha)
+                render.AddBeam(point, width, scroll + t * 2.1 + strand * 0.13, tint)
+            end
+
+            render.EndBeam()
+        end
+
+        for strand = 1, 3 do
+            local phase = now * -2.1 + strand * math.pi * 0.67
+            render.StartBeam(7)
+
+            for step = 0, 6 do
+                local t = step / 6
+                local distance = 20 + t * 166
+                local angleOffset = phase + t * 4.9
+                local radius = (3 + t * 15) * (0.9 + math.sin(now * 4 + t * 7 + strand) * 0.1)
+                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+                local point = pos + direction * distance + radial * radius
+                local width = 0.7 + math.sin(t * math.pi) * 2.1
+                local alpha = math.floor((12 + math.sin(t * math.pi) * 38) * fade)
+                render.AddBeam(point, width, scroll + t * 1.7 + strand * 0.29, Color(235, 242, 248, alpha))
+            end
+
+            render.EndBeam()
+        end
+
+        render.SetMaterial(suctionWindMat)
+
+        for i = 1, 9 do
+            local phase = (now * 0.78 + i * 0.137) % 1
+            local t = 1 - phase
+            local distance = 18 + t * 172
+            local angleOffset = now * 3.1 + i * 2.399 + t * 4.2
+            local radius = 3 + t * 17
+            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+            local point = pos + direction * distance + radial * radius
+            local inner = point - direction * 13 + radial * 2.5
+            local outer = point + direction * 5 - radial * 1.5
+            local alpha = math.floor((75 + 65 * (1 - t)) * fade)
+
+            render.StartBeam(3)
+                render.AddBeam(outer, 0.2, scroll + i, Color(215, 232, 242, 0))
+                render.AddBeam(point, 2.1, scroll + i + 0.5, Color(225, 238, 246, alpha))
+                render.AddBeam(inner, 0.2, scroll + i + 1, Color(215, 232, 242, 0))
+            render.EndBeam()
+        end
+
+        render.SetMaterial(smokeMat)
+
+        for i = 1, 8 do
+            local phase = (now * 0.24 + i * 0.125) % 1
+            local t = 1 - phase
+            local distance = 20 + t * 164
+            local angleOffset = now * 2.2 + i * 2.399
+            local radius = 4 + t * 18
+            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+            local puffPos = pos + direction * distance + radial * radius
+            local size = 5 + t * 7
+            local alpha = math.floor((15 + t * 20) * fade)
+            render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
         end
     end)
 
