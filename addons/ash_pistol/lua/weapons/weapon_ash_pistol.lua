@@ -1086,6 +1086,22 @@ if CLIENT then
         return GetPhysicsFallbackPoint(ent)
     end
 
+    local function SampleAshContourPoint(ent, meshData, transformMode, samplePool, sampleMode, skeletonPoints)
+        if not IsValid(ent) then return nil end
+
+        if skeletonPoints and #skeletonPoints > 0 then
+            return skeletonPoints[math.random(1, #skeletonPoints)] + VectorRand() * 2.5
+        end
+
+        if meshData and meshData.totalArea > 0 then
+            local localPos = SampleLocalMeshPoint(meshData)
+            return LocalToWorldByMode(ent, localPos, transformMode)
+        end
+
+        local pos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
+        return pos
+    end
+
     local ActiveClientEffects = {}
 
     local function GetViewLOD(ent)
@@ -1389,17 +1405,21 @@ if CLIENT then
 
         local samplePool = nil
         local sampleMode = 1
+        local contourMeshData = nil
+        local contourSampleMode = 1
 
         if not isCharacter then
+            contourMeshData = GetModelTriangles(ent:GetModel())
+            if contourMeshData then
+                contourSampleMode = ResolveMeshTransformMode(ent, contourMeshData)
+            end
+
             samplePool = BuildCollisionSurfacePool(ent, 32)
             if samplePool and #samplePool > 0 then
                 sampleMode = 3
-            else
-                local meshData = GetModelTriangles(ent:GetModel())
-                if meshData then
-                    sampleMode = ResolveMeshTransformMode(ent, meshData)
-                    samplePool = GetOrBuildSamplePool(ent, meshData, sampleMode, 128)
-                end
+            elseif contourMeshData then
+                sampleMode = contourSampleMode
+                samplePool = GetOrBuildSamplePool(ent, contourMeshData, sampleMode, 128)
             end
         end
 
@@ -1466,11 +1486,13 @@ if CLIENT then
             originalRenderMode = originalRenderMode,
             samplePool = samplePool,
             sampleMode = sampleMode,
+            contourMeshData = contourMeshData,
+            contourSampleMode = contourSampleMode,
+            nextContourSampleTime = 0,
             sizeScale = sizeScale,
             areaScale = areaScale,
             baseRate = baseRate,
             finalAshSamples = {},
-            finalAshSamplesSeen = 0,
             firePattern = firePattern,
             fireStyle = fireStyle,
             fireAshChance = fireAshChance,
@@ -1547,6 +1569,33 @@ if CLIENT then
 
         local skeletonPoints = state.isCharacter and GetCachedSkeletonPoints(ent) or nil
         if skeletonPoints then state.lastSkeleton = skeletonPoints end
+
+        if nowRT >= (state.nextContourSampleTime or 0) then
+            local contourSamples = {}
+
+            for i = 1, 12 do
+                local samplePos = SampleAshContourPoint(
+                    ent,
+                    state.contourMeshData,
+                    state.contourSampleMode,
+                    state.samplePool,
+                    state.sampleMode,
+                    skeletonPoints
+                )
+
+                if samplePos then
+                    contourSamples[#contourSamples + 1] = {
+                        worldPos = Vector(samplePos.x, samplePos.y, samplePos.z)
+                    }
+                end
+            end
+
+            if #contourSamples > 0 then
+                state.finalAshSamples = contourSamples
+            end
+
+            state.nextContourSampleTime = nowRT + 0.08
+        end
 
         local fireIntensity = math.Clamp(1 - math.max(0, (progress - 0.3) / 0.7), 0, 1)
 
@@ -1687,29 +1736,6 @@ if CLIENT then
                 surfaceNormal = normal
             else
                 spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
-            end
-
-            if i % 4 == 1 then
-                local contourPos = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
-                if contourPos then
-                    state.finalAshSamplesSeen = state.finalAshSamplesSeen + 1
-                    local sample = {
-                        worldPos = Vector(contourPos.x, contourPos.y, contourPos.z)
-                    }
-
-                    if not state.isCharacter then
-                        sample.localPos = ent:WorldToLocal(contourPos)
-                    end
-
-                    if #state.finalAshSamples < 12 then
-                        state.finalAshSamples[#state.finalAshSamples + 1] = sample
-                    else
-                        local replaceIndex = math.random(1, state.finalAshSamplesSeen)
-                        if replaceIndex <= 12 then
-                            state.finalAshSamples[replaceIndex] = sample
-                        end
-                    end
-                end
             end
 
             local normalPush = surfaceNormal * math.Rand(12, 24)
