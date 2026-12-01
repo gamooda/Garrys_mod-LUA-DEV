@@ -139,9 +139,20 @@ if SERVER then
         local weapon = ply:GetActiveWeapon()
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
 
-        local maxAmmo = math.max(weapon.Primary.ClipSize or 0, 0)
-        local currentAmmo = math.max(weapon:Clip1(), 0)
-        if currentAmmo >= maxAmmo then return end
+        local maxClip = math.max(weapon.Primary.ClipSize or 0, 0)
+        local currentClip = math.max(weapon:Clip1(), 0)
+        local ammoType = weapon.Primary.Ammo or "Pistol"
+        local ammoID = game.GetAmmoID(ammoType)
+        local reserveMax = ammoID and game.GetAmmoMax(ammoID) or 9999
+        local maxAmmoOverride = GetConVar("gmod_maxammo")
+        if maxAmmoOverride and maxAmmoOverride:GetInt() > 0 then
+            reserveMax = maxAmmoOverride:GetInt()
+        end
+        if reserveMax < 0 then reserveMax = 999999 end
+
+        local currentReserve = ply:GetAmmoCount(ammoType)
+        local totalSpace = math.max(maxClip - currentClip, 0) + math.max(reserveMax - currentReserve, 0)
+        if totalSpace <= 0 then return end
 
         local now = CurTime()
         if not weapon.AshSuctionWindowStart or now - weapon.AshSuctionWindowStart >= 1 then
@@ -149,12 +160,26 @@ if SERVER then
             weapon.AshSuctionGranted = 0
         end
 
-        local allowance = math.max(0, 12 - (weapon.AshSuctionGranted or 0))
-        local accepted = math.min(requested, allowance, maxAmmo - currentAmmo)
+        local allowance = math.max(0, 40 - (weapon.AshSuctionGranted or 0))
+        local accepted = math.min(requested, allowance, totalSpace)
         if accepted <= 0 then return end
 
-        weapon.AshSuctionGranted = (weapon.AshSuctionGranted or 0) + accepted
-        weapon:SetClip1(currentAmmo + accepted)
+        local clipGiven = math.min(accepted, math.max(maxClip - currentClip, 0))
+        local reserveRequested = accepted - clipGiven
+        local reserveGiven = 0
+
+        if reserveRequested > 0 then
+            reserveGiven = ply:GiveAmmo(reserveRequested, ammoType, true) or 0
+        end
+
+        local actuallyGiven = clipGiven + reserveGiven
+        if actuallyGiven <= 0 then return end
+
+        if clipGiven > 0 then
+            weapon:SetClip1(currentClip + clipGiven)
+        end
+
+        weapon.AshSuctionGranted = (weapon.AshSuctionGranted or 0) + actuallyGiven
     end)
 
     hook.Add("PlayerFootstep", "AshPistol_ServerFootstep", function(ply, pos)
@@ -458,6 +483,7 @@ end
 function SWEP:Holster()
     if CLIENT then
         self:StopFlameSound()
+        self:StopSuctionSound()
     end
     return true
 end
@@ -465,6 +491,7 @@ end
 function SWEP:OnRemove()
     if CLIENT then
         self:StopFlameSound()
+        self:StopSuctionSound()
         if IsValid(self.AshWorldModel) then
             self.AshWorldModel:Remove()
             self.AshWorldModel = nil
@@ -649,6 +676,21 @@ if CLIENT then
     function SWEP:StopFlameSound()
         if self.FlameSound and self.FlameSound:IsPlaying() then
             self.FlameSound:Stop()
+        end
+    end
+
+    function SWEP:StartSuctionSound()
+        if not self.SuctionSound then
+            self.SuctionSound = CreateSound(self, "weapons/physcannon/energy_sing_loop4.wav")
+        end
+        if self.SuctionSound and not self.SuctionSound:IsPlaying() then
+            self.SuctionSound:PlayEx(0.42, 92)
+        end
+    end
+
+    function SWEP:StopSuctionSound()
+        if self.SuctionSound and self.SuctionSound:IsPlaying() then
+            self.SuctionSound:Stop()
         end
     end
 
@@ -1780,6 +1822,24 @@ if CLIENT then
         SuctionStartAccum = 0
     end
 
+    local function GetSuctionAmmoRoom(ply, weapon)
+        if not IsValid(ply) or not IsValid(weapon) then return 0 end
+
+        local maxClip = math.max(weapon.Primary.ClipSize or 0, 0)
+        local clipRoom = math.max(maxClip - weapon:Clip1(), 0)
+        local ammoType = weapon.Primary.Ammo or "Pistol"
+        local ammoID = game.GetAmmoID(ammoType)
+        local reserveMax = ammoID and game.GetAmmoMax(ammoID) or 9999
+        local maxAmmoOverride = GetConVar("gmod_maxammo")
+        if maxAmmoOverride and maxAmmoOverride:GetInt() > 0 then
+            reserveMax = maxAmmoOverride:GetInt()
+        end
+        if reserveMax < 0 then reserveMax = 999999 end
+
+        local reserveRoom = math.max(reserveMax - ply:GetAmmoCount(ammoType), 0)
+        return clipRoom + reserveRoom
+    end
+
     local function SuckGroundAsh(ply, muzzlePos, aimVec, dt, weapon)
         if not IsValid(ply) or not IsValid(weapon) then
             ResetSuction()
@@ -1788,7 +1848,8 @@ if CLIENT then
 
         local maxAmmo = math.max(weapon.Primary.ClipSize or 0, 0)
         local currentAmmo = math.max(weapon:Clip1(), 0)
-        if currentAmmo >= maxAmmo then
+        local ammoRoom = GetSuctionAmmoRoom(ply, weapon)
+        if ammoRoom <= 0 then
             ResetSuction()
             return
         end
@@ -1823,7 +1884,7 @@ if CLIENT then
                         record.sucking = false
                         completed = completed + 1
                         table.remove(SuctionActiveRecords, i)
-                    elseif now - record.suckStarted > 0.9 then
+                    elseif now - record.suckStarted > 0.7 then
                         RestoreSuctionParticle(record)
                         table.remove(SuctionActiveRecords, i)
                     else
@@ -1835,13 +1896,13 @@ if CLIENT then
                         swirl:Normalize()
 
                         local wave = math.sin(now * 16 + record.suckPhase)
-                        local side = swirl * wave * math.min(5, distance * 0.025)
-                        local step = math.Clamp(dt * 7.5, 0.025, 0.32)
+                        local side = swirl * wave * math.min(8, distance * 0.035)
+                        local step = math.Clamp(dt * 16, 0.06, 0.75)
                         local nextPos = particlePos + delta * step + side
 
                         pcall(function()
                             record.particle:SetPos(nextPos)
-                            record.particle:SetVelocity(direction * math.Clamp(distance * 3.5, 110, 620) + swirl * wave * 26)
+                            record.particle:SetVelocity(direction * math.Clamp(distance * 6.5, 240, 1150) + swirl * wave * 42)
                             record.particle:SetGravity(Vector(0, 0, 0))
                             record.particle:SetAirResistance(1)
                             record.particle:SetCollide(false)
@@ -1855,10 +1916,13 @@ if CLIENT then
         end
 
         if completed > 0 then
-            for i = 1, completed do
+            local remaining = completed
+            while remaining > 0 do
+                local batch = math.min(remaining, 7)
                 net.Start("AshPistol_SuckAsh")
-                net.WriteUInt(1, 4)
+                net.WriteUInt(batch, 4)
                 net.SendToServer()
+                remaining = remaining - batch
             end
 
             local em = GetPersistentAshEmitter()
@@ -1881,22 +1945,22 @@ if CLIENT then
             end
         end
 
-        local room = maxAmmo - currentAmmo - completed - active
-        if room <= 0 or active >= 6 then return end
+        local room = ammoRoom - completed - active
+        if room <= 0 or active >= 20 then return end
 
-        SuctionStartAccum = SuctionStartAccum + dt * 8
-        local startBudget = math.min(math.floor(SuctionStartAccum), 2)
+        SuctionStartAccum = SuctionStartAccum + dt * 36
+        local startBudget = math.min(math.floor(SuctionStartAccum), 8)
         if startBudget <= 0 then return end
         SuctionStartAccum = SuctionStartAccum - startBudget
 
         local center = ply:GetPos() + Vector(0, 0, 42)
-        local radiusSqr = 270 * 270
+        local radiusSqr = 360 * 360
         local cx = math.floor(center.x / GROUND_CELL_SIZE)
         local cy = math.floor(center.y / GROUND_CELL_SIZE)
         local started = 0
 
-        for dx = -3, 3 do
-            for dy = -3, 3 do
+        for dx = -4, 4 do
+            for dy = -4, 4 do
                 local cell = GroundHash[(cx + dx) .. "_" .. (cy + dy)]
                 if cell then
                     for i = 1, #cell do
@@ -1924,7 +1988,7 @@ if CLIENT then
                                         SuctionActiveRecords[#SuctionActiveRecords + 1] = record
                                         started = started + 1
                                         active = active + 1
-                                        if started >= startBudget or active >= 6 then
+                                        if started >= startBudget or active >= 20 then
                                             return
                                         end
                                     end
@@ -2112,8 +2176,7 @@ if CLIENT then
         end
 
         local isFiring = StreamFiringUntil > RealTime()
-        local maxAmmo = math.max(wep.Primary.ClipSize or 0, 0)
-        local isSucking = ply:KeyDown(IN_ATTACK2) and wep:Clip1() < maxAmmo
+        local isSucking = ply:KeyDown(IN_ATTACK2) and GetSuctionAmmoRoom(ply, wep) > 0
 
         local nowRT = RealTime()
         local dt = nowRT - StreamLastUpdate
@@ -2130,6 +2193,7 @@ if CLIENT then
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             wep:StopFlameSound()
+            wep:StopSuctionSound()
             ResetSuction()
             if StreamEmitter then
                 StreamEmitter:Finish()
@@ -2140,6 +2204,7 @@ if CLIENT then
 
         if isSucking then
             SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
+            wep:StartSuctionSound()
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
             if suctionLight then
                 suctionLight.pos = muzzlePos
@@ -2152,6 +2217,7 @@ if CLIENT then
                 suctionLight.DieTime = CurTime() + 0.06
             end
         else
+            wep:StopSuctionSound()
             ResetSuction()
         end
 
