@@ -545,8 +545,6 @@ if CLIENT then
 
     local function CleanupGroundHash()
         local now = CurTime()
-        local activeCount = 0
-
         for key, cell in pairs(GroundHash) do
             local newList = {}
             for i = 1, #cell do
@@ -558,7 +556,6 @@ if CLIENT then
                 GroundHash[key] = nil
             else
                 GroundHash[key] = newList
-                activeCount = activeCount + 1
             end
         end
 
@@ -783,7 +780,6 @@ if CLIENT then
             return SamplePoolCache[key]
         end
 
-
         local pool = {}
         for i = 1, count do
             table.insert(pool, SampleLocalMeshPoint(meshData))
@@ -854,7 +850,6 @@ if CLIENT then
         if not ent.AshSamplePoints or not ent.AshCacheTime or (now - ent.AshCacheTime) > 0.1 then
             RefreshSkeletonCache(ent)
             ent.AshCacheTime = now
-        else
         end
         return ent.AshSamplePoints
     end
@@ -928,7 +923,6 @@ if CLIENT then
         local ash = em:Add(ashMat, pos)
         if not ash then return end
 
-
         local lifeMult = 1.0
         local dieTime = math.Rand(3.0, 4.5) * math.max(0.5, lifeMult * 0.8)
 
@@ -961,7 +955,6 @@ if CLIENT then
 
         local ash = em:Add(ashMat, pos)
         if not ash then return end
-
 
         local lifeMult = 1.0
         local dieMin, dieMax
@@ -1030,7 +1023,6 @@ if CLIENT then
         if state.emitter then state.emitter:Finish() end
         ActiveClientEffects[ent] = nil
 
-
     end
 
     local function CountActiveEffects()
@@ -1065,9 +1057,6 @@ if CLIENT then
 
         local isCharacter = ent:IsPlayer() or ent:IsNPC() or ent:GetClass() == "prop_ragdoll" or ent:GetClass() == "class C_ClientRagdoll" or ent:GetClass() == "class C_HL2MPRagdoll"
         local meshData = not isCharacter and GetModelTriangles(ent:GetModel()) or nil
-
-        if not isCharacter and not meshData then
-        end
 
         local samplePool = nil
         local sampleMode = 1
@@ -1113,10 +1102,8 @@ if CLIENT then
             lastSkeleton = nil,
             lastUpdate = RealTime(),
             lastGroundSpawnTime = RealTime(),
-            degraded = degradeFactor < 1.0,
         }
         ActiveClientEffects[ent] = state
-
 
     end
 
@@ -1326,7 +1313,6 @@ if CLIENT then
 
         local nowRT = RealTime()
 
-
         local entries = {}
         local totalRequest = 0
 
@@ -1394,9 +1380,6 @@ if CLIENT then
                 local granted = shares[i]
                 if granted > 0 or entry.allowDlight then
                     SpawnEffectParticles(entry, granted, entry.allowDlight)
-                end
-                local denied = entry.requested - granted
-                if denied > 0 then
                 end
             end
 
@@ -1596,6 +1579,5 @@ if CLIENT then
             end
         end
     end)
-
 
 end
