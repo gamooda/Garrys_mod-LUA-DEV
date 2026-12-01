@@ -2444,7 +2444,7 @@ if CLIENT then
                 if previous then
                     local width = Lerp(t, 1.0, 3.2)
                     local alpha = math.floor((28 + t * 54) * fade)
-                    render.DrawBeam(previous, point, width, scroll + t * 2, Color(190, 220, 242, alpha))
+                    render.DrawBeam(previous, point, width, scroll + t * 2, scroll + t * 2 + 0.12, Color(190, 220, 242, alpha))
                 end
 
                 previous = point
@@ -2463,7 +2463,7 @@ if CLIENT then
                     + up * math.sin(angle) * radius
 
                 if previous then
-                    render.DrawBeam(previous, point, 1.7, scroll + segment / 20, Color(205, 230, 246, math.floor(42 * fade)))
+                    render.DrawBeam(previous, point, 1.7, scroll + segment / 20, scroll + segment / 20 + 0.08, Color(205, 230, 246, math.floor(42 * fade)))
                 end
 
                 previous = point
