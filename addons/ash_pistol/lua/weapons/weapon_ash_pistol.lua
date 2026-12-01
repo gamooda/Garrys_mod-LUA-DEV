@@ -1040,6 +1040,10 @@ if CLIENT then
     local function EndEffect(ent, state, reason)
         if not state then return end
         if state.emitter then state.emitter:Finish() end
+        if state.isClientOnlyRagdoll and IsValid(ent) then
+            ent:SetColor(state.originalColor)
+            ent:SetRenderMode(state.originalRenderMode)
+        end
         ActiveClientEffects[ent] = nil
 
     end
@@ -1095,6 +1099,9 @@ if CLIENT then
 
         ent:EmitSound("ambient/fire/mtov_flame2.wav", math.Clamp(55 + sizeScale * 22, 55, 78), math.Clamp(145 - sizeScale * 30, 95, 145), math.Clamp(0.35 + sizeScale * 0.4, 0.35, 0.8))
 
+        local originalColor = ent:GetColor()
+        local originalRenderMode = ent:GetRenderMode()
+
         if isClientOnlyRagdoll then
             ent:SetRenderMode(RENDERMODE_TRANSCOLOR)
         end
@@ -1109,6 +1116,8 @@ if CLIENT then
             duration = duration,
             isCharacter = isCharacter,
             isClientOnlyRagdoll = isClientOnlyRagdoll,
+            originalColor = originalColor,
+            originalRenderMode = originalRenderMode,
             samplePool = samplePool,
             sampleMode = sampleMode,
             sizeScale = sizeScale,
@@ -1162,11 +1171,19 @@ if CLIENT then
         state.lastMins, state.lastMaxs = ent:OBBMins(), ent:OBBMaxs()
 
         if state.isClientOnlyRagdoll then
-            local charProg = math.Clamp(progress / 0.4, 0, 1)
-            local cVal = Lerp(charProg, 255, 16)
-            local fadeProg = math.Clamp((progress - 0.35) / 0.65, 0, 1)
-            local aVal = Lerp(fadeProg * fadeProg, 255, 0)
-            ent:SetColor(Color(cVal, cVal * 0.9, cVal * 0.85, aVal))
+            local charProg = math.Clamp(progress / 0.88, 0, 1)
+            charProg = charProg * charProg * (3 - 2 * charProg)
+
+            local baseColor = state.originalColor
+            local charR = Lerp(charProg, baseColor.r, math.min(baseColor.r, 62))
+            local charG = Lerp(charProg, baseColor.g, math.min(baseColor.g, 48))
+            local charB = Lerp(charProg, baseColor.b, math.min(baseColor.b, 38))
+
+            local fadeProg = math.Clamp((progress - 0.82) / 0.18, 0, 1)
+            fadeProg = fadeProg * fadeProg * (3 - 2 * fadeProg)
+            local alpha = Lerp(fadeProg, baseColor.a, 0)
+
+            ent:SetColor(Color(charR, charG, charB, alpha))
         end
 
         local skeletonPoints = state.isCharacter and GetCachedSkeletonPoints(ent) or nil
