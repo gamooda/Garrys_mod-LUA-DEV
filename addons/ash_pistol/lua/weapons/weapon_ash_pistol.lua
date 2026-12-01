@@ -1764,6 +1764,7 @@ if CLIENT then
         if not particle then return end
 
         pcall(function()
+            particle:SetVelocity(Vector(0, 0, 0))
             particle:SetGravity(Vector(0, 0, -0.5))
             particle:SetAirResistance(400)
             particle:SetCollide(true)
