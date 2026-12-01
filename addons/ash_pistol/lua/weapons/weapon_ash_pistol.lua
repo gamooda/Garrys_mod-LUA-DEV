@@ -679,9 +679,9 @@ if CLIENT then
         if bDrawingDepth or bDrawingSkybox or #scorchFadeMats == 0 then return end
 
         local now = CurTime()
-        local fadeInDuration = 0.28
+        local fadeInDuration = 0.65
         local holdDuration = 4.2
-        local fadeOutDuration = 2.8
+        local fadeOutDuration = 3.2
         local totalDuration = fadeInDuration + holdDuration + fadeOutDuration
 
         for i = #ActiveScorchMarks, 1, -1 do
