@@ -385,12 +385,6 @@ function SWEP:PrimaryAttack()
         local shootPos = owner:GetShootPos()
         local aimVec = owner:GetAimVector()
 
-        if owner:IsPlayer() then
-            net.Start("AshPistol_FireStream")
-            net.WriteVector(aimVec)
-            net.Send(owner)
-        end
-
         local maxRange = 280
 
         local tr = util.TraceLine({
@@ -401,6 +395,17 @@ function SWEP:PrimaryAttack()
         })
 
         local hitPos = tr.HitPos
+
+        if owner:IsPlayer() then
+            net.Start("AshPistol_FireStream")
+            net.WriteVector(aimVec)
+            net.WriteBool(tr.Hit and not tr.HitSky)
+            if tr.Hit and not tr.HitSky then
+                net.WriteVector(hitPos)
+                net.WriteVector(tr.HitNormal)
+            end
+            net.Send(owner)
+        end
 
         local targets = ents.FindInSphere(hitPos, 55)
 
@@ -474,7 +479,10 @@ end
 
 if CLIENT then
     local ashMat = Material("particle/smokesprites_0001")
+    local smokeMat = Material("particle/particle_smokegrenade")
+    if smokeMat:IsError() then smokeMat = ashMat end
     local emberMat = Material("sprites/light_glow02_add")
+    local heatWaveMat = Material("sprites/heatwave")
     local fireGlowMat = Material("effects/fire_cloud1")
     if fireGlowMat:IsError() then
         fireGlowMat = emberMat
@@ -1035,9 +1043,9 @@ if CLIENT then
         local lifeMult = 1.0
         local dieMin, dieMax
         if isFinal then
-            dieMin, dieMax = 14.0 * lifeMult, 22.0 * lifeMult
+            dieMin, dieMax = 26.0 * lifeMult, 38.0 * lifeMult
         else
-            dieMin, dieMax = 8.0 * lifeMult, 14.0 * lifeMult
+            dieMin, dieMax = 18.0 * lifeMult, 26.0 * lifeMult
         end
         local dieTime = math.Rand(dieMin, dieMax)
 
@@ -1055,6 +1063,54 @@ if CLIENT then
         ash:SetAirResistance(400)
 
         RegisterGroundParticle(pos, CurTime() + dieTime, ash)
+    end
+
+    local function SpawnFinalAshCloud(pos, scale)
+        local em = GetPersistentAshEmitter()
+        if not em then return end
+
+        scale = math.Clamp(scale or 1, 0.45, 1.4)
+        local center = pos + Vector(0, 0, 8)
+
+        for i = 1, 22 do
+            if GetEmitterCount() >= 5900 then break end
+
+            local offset = VectorRand() * math.Rand(2, 13) * scale
+            local smoke = em:Add(smokeMat, center + offset)
+            if smoke then
+                smoke:SetVelocity(Vector(math.Rand(-24, 24), math.Rand(-24, 24), math.Rand(28, 72)) * scale)
+                smoke:SetDieTime(math.Rand(1.8, 3.1))
+                smoke:SetStartAlpha(math.Rand(95, 145))
+                smoke:SetEndAlpha(0)
+                smoke:SetStartSize(math.Rand(10, 18) * scale)
+                smoke:SetEndSize(math.Rand(34, 58) * scale)
+                smoke:SetRoll(math.Rand(0, 360))
+                smoke:SetRollDelta(math.Rand(-1.5, 1.5))
+                smoke:SetColor(math.random(75, 105), math.random(70, 95), math.random(65, 88))
+                smoke:SetGravity(Vector(0, 0, -5))
+                smoke:SetAirResistance(18)
+            end
+        end
+
+        for i = 1, 38 do
+            if GetEmitterCount() >= 5900 then break end
+
+            local offset = VectorRand() * math.Rand(3, 18) * scale
+            local ash = em:Add(ashMat, center + offset)
+            if ash then
+                ash:SetVelocity(Vector(math.Rand(-45, 45), math.Rand(-45, 45), math.Rand(22, 88)) * scale)
+                ash:SetDieTime(math.Rand(1.8, 3.6))
+                ash:SetStartAlpha(math.Rand(145, 205))
+                ash:SetEndAlpha(0)
+                ash:SetStartSize(math.Rand(1.5, 3.0) * scale)
+                ash:SetEndSize(math.Rand(0.35, 1.0) * scale)
+                ash:SetRoll(math.Rand(0, 360))
+                ash:SetRollDelta(math.Rand(-3, 3))
+                ash:SetColor(math.random(50, 92), math.random(48, 86), math.random(45, 78))
+                ash:SetGravity(Vector(0, 0, -88))
+                ash:SetAirResistance(12)
+            end
+        end
     end
 
     local function TraceToGround(fromPos)
@@ -1194,6 +1250,10 @@ if CLIENT then
             lastSkeleton = nil,
             lastUpdate = RealTime(),
             lastGroundSpawnTime = RealTime(),
+            nextSmokeSpawn = 0,
+            nextHotSpotSpawn = 0,
+            nextHazeUpdate = 0,
+            hazePoints = nil,
         }
         ActiveClientEffects[ent] = state
 
@@ -1219,6 +1279,7 @@ if CLIENT then
         local elapsed = CurTime() - state.startCurTime
         if elapsed >= state.duration then
             local ashPoints = state.lastSkeleton
+            SpawnFinalAshCloud(state.lastPos, state.sizeScale)
             SpawnFinalAshPile(ashPoints, state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48))
             if state.isClientOnlyRagdoll and ent:EntIndex() <= 0 then
                 SafeRemoveEntity(ent)
@@ -1333,11 +1394,20 @@ if CLIENT then
         end
 
         local flameChance = 0.96 * fireIntensity
-        local emberChance = progress < 0.72 and fireIntensity > 0.1 and 0.15 or 0
+        local emberChance = progress < 0.82 and fireIntensity > 0.1 and 0.23 or 0
+        local smokeSpawned = false
+        local hotSpotSpawned = false
 
         for i = 1, granted do
             local spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
             local normalPush = surfaceNormal * math.Rand(12, 24)
+            local surfaceFlow = Vector(0, 0, 1) - surfaceNormal * surfaceNormal.z
+            if surfaceFlow:LengthSqr() < 0.01 then
+                surfaceFlow = surfaceNormal:Cross(Vector(0, 1, 0))
+            end
+            if surfaceFlow:LengthSqr() > 0.01 then
+                surfaceFlow:Normalize()
+            end
 
             if math.random() < flameChance then
                 local fMat = flameMats[math.random(1, #flameMats)]
@@ -1345,7 +1415,7 @@ if CLIENT then
                 if flame then
                     local fScale = math.Clamp(state.sizeScale * (0.55 + 0.65 * fireIntensity), 0.45, 1.65)
                     local vScale = math.Clamp(fScale, 0.2, 1.35)
-                    flame:SetVelocity(Vector(math.Rand(-5, 5) * vScale, math.Rand(-5, 5) * vScale, math.Rand(12, 28) * vScale) + normalPush)
+                    flame:SetVelocity(surfaceFlow * math.Rand(8, 22) + Vector(0, 0, math.Rand(10, 24) * vScale) + normalPush)
                     flame:SetDieTime(math.Rand(0.22, 0.4) * math.Clamp(0.65 + fScale * 0.3, 0.65, 1.2))
                     flame:SetStartAlpha(math.Rand(195, 250) * fireIntensity)
                     flame:SetEndAlpha(0)
@@ -1373,6 +1443,46 @@ if CLIENT then
                     glow:SetColor(255, math.random(75, 115), math.random(25, 55))
                     glow:SetGravity(Vector(0, 0, 12))
                     glow:SetAirResistance(65)
+                end
+            end
+
+            if not smokeSpawned and CurTime() >= (state.nextSmokeSpawn or 0) then
+                smokeSpawned = true
+                state.nextSmokeSpawn = CurTime() + math.Rand(0.085, 0.15)
+
+                local smoke = state.emitter:Add(smokeMat, spawnPos + surfaceNormal * 3)
+                if smoke then
+                    local smokeScale = math.Clamp(state.sizeScale, 0.55, 1.5)
+                    smoke:SetVelocity(surfaceNormal * math.Rand(8, 20) + Vector(math.Rand(-10, 10), math.Rand(-10, 10), math.Rand(22, 38)))
+                    smoke:SetDieTime(math.Rand(1.5, 2.35))
+                    smoke:SetStartAlpha(math.Rand(65, 105) * fireIntensity)
+                    smoke:SetEndAlpha(0)
+                    smoke:SetStartSize(math.Rand(9, 15) * smokeScale)
+                    smoke:SetEndSize(math.Rand(28, 46) * smokeScale)
+                    smoke:SetRoll(math.Rand(0, 360))
+                    smoke:SetRollDelta(math.Rand(-1.5, 1.5))
+                    local shade = math.random(78, 112)
+                    smoke:SetColor(shade, shade, shade)
+                    smoke:SetGravity(Vector(0, 0, 10))
+                    smoke:SetAirResistance(24)
+                end
+            end
+
+            if not hotSpotSpawned and CurTime() >= (state.nextHotSpotSpawn or 0) then
+                hotSpotSpawned = true
+                state.nextHotSpotSpawn = CurTime() + math.Rand(0.22, 0.38)
+
+                local hotSpot = state.emitter:Add(emberMat, spawnPos + surfaceNormal * 1.5)
+                if hotSpot then
+                    hotSpot:SetVelocity(surfaceNormal * math.Rand(1, 4))
+                    hotSpot:SetDieTime(math.Rand(0.45, 0.8))
+                    hotSpot:SetStartAlpha(math.Rand(105, 165) * fireIntensity)
+                    hotSpot:SetEndAlpha(0)
+                    hotSpot:SetStartSize(math.Rand(4, 7) * math.max(0.45, state.sizeScale))
+                    hotSpot:SetEndSize(math.Rand(2, 4))
+                    hotSpot:SetColor(255, math.random(45, 85), math.random(8, 22))
+                    hotSpot:SetGravity(Vector(0, 0, 2))
+                    hotSpot:SetAirResistance(180)
                 end
             end
 
@@ -1647,12 +1757,63 @@ if CLIENT then
 
     local StreamEmitter = nil
     local StreamAccum = 0
+    local StreamAshAccum = 0
+    local StreamSmokeAccum = 0
     local StreamLastUpdate = RealTime()
     local StreamFiringUntil = 0
     local StreamAimVector = nil
+    local StreamHazeData = nil
+    local StreamImpactLast = 0
+
+    local function SpawnStreamImpactPuff(pos, normal)
+        local now = RealTime()
+        if now - StreamImpactLast < 0.075 then return end
+        StreamImpactLast = now
+
+        local em = GetPersistentAshEmitter()
+        if not em then return end
+
+        local smoke = em:Add(smokeMat, pos + normal * 2)
+        if smoke then
+            smoke:SetVelocity(normal * math.Rand(18, 34) + Vector(0, 0, math.Rand(5, 18)))
+            smoke:SetDieTime(math.Rand(0.7, 1.15))
+            smoke:SetStartAlpha(math.Rand(90, 135))
+            smoke:SetEndAlpha(0)
+            smoke:SetStartSize(math.Rand(5, 8))
+            smoke:SetEndSize(math.Rand(18, 26))
+            smoke:SetRoll(math.Rand(0, 360))
+            smoke:SetRollDelta(math.Rand(-2, 2))
+            local shade = math.random(82, 115)
+            smoke:SetColor(shade, shade, shade)
+            smoke:SetGravity(Vector(0, 0, 12))
+            smoke:SetAirResistance(28)
+        end
+
+        for i = 1, 3 do
+            local spark = em:Add(emberMat, pos + normal * math.Rand(1, 4))
+            if spark then
+                local direction = (normal + VectorRand() * 0.75):GetNormalized()
+                spark:SetVelocity(direction * math.Rand(45, 105))
+                spark:SetDieTime(math.Rand(0.18, 0.38))
+                spark:SetStartAlpha(math.Rand(190, 255))
+                spark:SetEndAlpha(0)
+                spark:SetStartSize(math.Rand(1, 2))
+                spark:SetEndSize(0)
+                spark:SetColor(255, math.random(75, 145), math.random(15, 40))
+                spark:SetGravity(Vector(0, 0, -55))
+                spark:SetAirResistance(22)
+            end
+        end
+    end
 
     net.Receive("AshPistol_FireStream", function()
         StreamAimVector = net.ReadVector()
+        local hit = net.ReadBool()
+        if hit then
+            local hitPos = net.ReadVector()
+            local hitNormal = net.ReadVector()
+            SpawnStreamImpactPuff(hitPos, hitNormal)
+        end
         StreamFiringUntil = RealTime() + 0.2
     end)
 
@@ -1681,6 +1842,9 @@ if CLIENT then
         if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
             StreamFiringUntil = 0
             StreamAimVector = nil
+            StreamHazeData = nil
+            StreamAshAccum = 0
+            StreamSmokeAccum = 0
             if StreamEmitter then
                 StreamEmitter:Finish()
                 StreamEmitter = nil
@@ -1692,6 +1856,9 @@ if CLIENT then
 
         if not isFiring then
             StreamAimVector = nil
+            StreamHazeData = nil
+            StreamAshAccum = 0
+            StreamSmokeAccum = 0
             wep:StopFlameSound()
             if StreamEmitter then
                 StreamEmitter:Finish()
@@ -1712,6 +1879,11 @@ if CLIENT then
 
         local muzzlePos = GetMuzzlePosition(ply)
         local aimVec = StreamAimVector or ply:GetAimVector()
+        StreamHazeData = {
+            pos = muzzlePos,
+            direction = aimVec,
+            untilTime = RealTime() + 0.08
+        }
 
         if not StreamEmitter then
             StreamEmitter = ParticleEmitter(muzzlePos, false)
@@ -1750,6 +1922,56 @@ if CLIENT then
         local pCount = math.floor(StreamAccum)
         StreamAccum = StreamAccum - pCount
 
+        StreamAshAccum = StreamAshAccum + dt * 18 * throttle
+        local ashCount = math.floor(StreamAshAccum)
+        StreamAshAccum = StreamAshAccum - ashCount
+
+        StreamSmokeAccum = StreamSmokeAccum + dt * 5 * throttle
+        local smokeCount = math.floor(StreamSmokeAccum)
+        StreamSmokeAccum = StreamSmokeAccum - smokeCount
+
+        for i = 1, ashCount do
+            local direction = (aimVec + VectorRand() * 0.18):GetNormalized()
+            local ashPos = muzzlePos + direction * math.Rand(22, 105) + VectorRand() * 3
+            local ash = StreamEmitter:Add(ashMat, ashPos)
+            if ash then
+                ash:SetVelocity(direction * math.Rand(105, 180) + ply:GetVelocity() * 0.18 + Vector(math.Rand(-12, 12), math.Rand(-12, 12), math.Rand(-18, 8)))
+                ash:SetDieTime(math.Rand(1.15, 2.0))
+                ash:SetStartAlpha(math.Rand(145, 205))
+                ash:SetEndAlpha(0)
+                ash:SetStartSize(math.Rand(1.5, 2.7))
+                ash:SetEndSize(math.Rand(0.5, 1.15))
+                ash:SetRoll(math.Rand(0, 360))
+                ash:SetRollDelta(math.Rand(-3, 3))
+                local shade = math.random(62, 112)
+                ash:SetColor(shade, shade, shade)
+                ash:SetGravity(Vector(0, 0, -48))
+                ash:SetAirResistance(20)
+                ash:SetCollide(true)
+                ash:SetBounce(0.04)
+            end
+        end
+
+        for i = 1, smokeCount do
+            local smokeDir = (aimVec + VectorRand() * 0.12):GetNormalized()
+            local smokePos = muzzlePos + smokeDir * math.Rand(55, 190) + VectorRand() * 5
+            local smoke = StreamEmitter:Add(smokeMat, smokePos)
+            if smoke then
+                smoke:SetVelocity(smokeDir * math.Rand(12, 35) + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
+                smoke:SetDieTime(math.Rand(1.4, 2.25))
+                smoke:SetStartAlpha(math.Rand(65, 105))
+                smoke:SetEndAlpha(0)
+                smoke:SetStartSize(math.Rand(5, 9))
+                smoke:SetEndSize(math.Rand(21, 35))
+                smoke:SetRoll(math.Rand(0, 360))
+                smoke:SetRollDelta(math.Rand(-1.5, 1.5))
+                local shade = math.random(82, 118)
+                smoke:SetColor(shade, shade, shade)
+                smoke:SetGravity(Vector(0, 0, 8))
+                smoke:SetAirResistance(24)
+            end
+        end
+
         for i = 1, pCount do
             local fMat = flameMats[math.random(1, #flameMats)]
             local p = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
@@ -1771,8 +1993,8 @@ if CLIENT then
                 p:SetBounce(0.1)
             end
 
-            if math.random() > 0.65 then
-                local ember = StreamEmitter:Add(emberMat, muzzlePos)
+            if math.random() > 0.58 then
+                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * math.Rand(8, 35))
                 if ember then
                     local dir = (aimVec + VectorRand() * 0.12):GetNormalized()
                     ember:SetVelocity(dir * math.Rand(580, 760))
@@ -1786,6 +2008,78 @@ if CLIENT then
                     ember:SetCollide(true)
                 end
             end
+        end
+    end)
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_HeatHaze", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or heatWaveMat:IsError() then return end
+
+        local now = RealTime()
+        local hasStream = StreamHazeData and StreamHazeData.untilTime > now
+        local activeCount = 0
+
+        for ent, state in pairs(ActiveClientEffects) do
+            if IsValid(ent) and state.emitter and state.emitter:IsValid() then
+                activeCount = activeCount + 1
+                if activeCount >= 12 then break end
+            end
+        end
+
+        if activeCount == 0 and not hasStream then return end
+
+        render.UpdateRefractTexture()
+        render.SetMaterial(heatWaveMat)
+
+        local scroll = (now * -8) % 1000
+        local drawn = 0
+
+        for ent, state in pairs(ActiveClientEffects) do
+            if drawn >= 12 then break end
+            if not IsValid(ent) then continue end
+
+            if not state.hazePoints or now >= (state.nextHazeUpdate or 0) then
+                state.hazePoints = {}
+                state.nextHazeUpdate = now + 0.14
+
+                for i = 1, 2 do
+                    local point, normal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, nil)
+                    if point and normal then
+                        state.hazePoints[#state.hazePoints + 1] = {
+                            pos = point,
+                            normal = normal
+                        }
+                    end
+                end
+            end
+
+            for _, haze in ipairs(state.hazePoints or {}) do
+                if drawn >= 12 then break end
+                local normal = haze.normal
+                local tangent = Vector(0, 0, 1) - normal * normal.z
+                if tangent:LengthSqr() < 0.01 then
+                    tangent = normal:Cross(Vector(0, 1, 0))
+                end
+                if tangent:LengthSqr() > 0.01 then tangent:Normalize() end
+
+                local base = haze.pos + normal * 4
+                render.StartBeam(3)
+                    render.AddBeam(base, 2, scroll, Color(255, 255, 255, 0))
+                    render.AddBeam(base + normal * 13 + tangent * 3, math.Rand(7, 10), scroll + 1, Color(255, 255, 255, 38))
+                    render.AddBeam(base + normal * 30 + tangent * 6, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.EndBeam()
+                drawn = drawn + 1
+            end
+        end
+
+        if hasStream then
+            local pos = StreamHazeData.pos
+            local direction = StreamHazeData.direction
+            local right = direction:Angle():Right()
+            render.StartBeam(3)
+                render.AddBeam(pos + direction * 20, 3, scroll, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 65 + right * 2, 8, scroll + 1, Color(255, 255, 255, 28))
+                render.AddBeam(pos + direction * 115 + right * 4, 2, scroll + 2, Color(255, 255, 255, 0))
+            render.EndBeam()
         end
     end)
 
