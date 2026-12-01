@@ -683,15 +683,34 @@ if CLIENT then
         if not self.SuctionSound then
             self.SuctionSound = CreateSound(self, "weapons/physcannon/energy_sing_loop4.wav")
         end
-        if self.SuctionSound and not self.SuctionSound:IsPlaying() then
-            self.SuctionSound:PlayEx(0.42, 92)
+
+        if not self.AshSuctionSoundActive and self.SuctionSound then
+            self.AshSuctionSoundActive = true
+            self.AshSuctionSoundToken = (self.AshSuctionSoundToken or 0) + 1
+            local pitch = math.random(84, 108)
+            self.SuctionSound:PlayEx(0.01, pitch)
+            self.SuctionSound:ChangeVolume(0.44, 0.38)
         end
     end
 
     function SWEP:StopSuctionSound()
+        if not self.AshSuctionSoundActive then return end
+
+        self.AshSuctionSoundActive = false
+        self.AshSuctionSoundToken = (self.AshSuctionSoundToken or 0) + 1
+        local token = self.AshSuctionSoundToken
+
         if self.SuctionSound and self.SuctionSound:IsPlaying() then
-            self.SuctionSound:Stop()
+            self.SuctionSound:ChangeVolume(0, 0.24)
         end
+
+        timer.Simple(0.27, function()
+            if not IsValid(self) then return end
+            if self.AshSuctionSoundToken ~= token or self.AshSuctionSoundActive then return end
+            if self.SuctionSound and self.SuctionSound:IsPlaying() then
+                self.SuctionSound:Stop()
+            end
+        end)
     end
 
     local ActiveDepthEmitters = {}
@@ -2073,6 +2092,8 @@ if CLIENT then
     local StreamFiringUntil = 0
     local StreamAimVector = nil
     local StreamHazeData = nil
+    local SuctionHazeData = nil
+    local SuctionWasActive = false
     local StreamImpactLast = 0
 
     local function SpawnStreamImpactPuff(pos, normal)
@@ -2165,6 +2186,8 @@ if CLIENT then
             StreamFiringUntil = 0
             StreamAimVector = nil
             StreamHazeData = nil
+            SuctionHazeData = nil
+            SuctionWasActive = false
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             ResetSuction()
@@ -2186,6 +2209,20 @@ if CLIENT then
 
         local muzzlePos = GetMuzzlePosition(ply)
         local aimVec = StreamAimVector or ply:GetAimVector()
+
+        if isSucking then
+            SuctionWasActive = true
+            SuctionHazeData = {
+                pos = muzzlePos,
+                direction = aimVec,
+                untilTime = nowRT + 0.14
+            }
+        elseif SuctionWasActive then
+            SuctionWasActive = false
+            if SuctionHazeData then
+                SuctionHazeData.untilTime = nowRT + 0.34
+            end
+        end
 
         if not isFiring and not isSucking then
             StreamAimVector = nil
@@ -2364,6 +2401,72 @@ if CLIENT then
                     ember:SetGravity(Vector(0, 0, -40))
                     ember:SetCollide(true)
                 end
+            end
+        end
+    end)
+
+    local suctionWaveMat = Material("cable/blue_elec")
+    if suctionWaveMat:IsError() then
+        suctionWaveMat = Material("cable/rope")
+    end
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionWave", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or not SuctionHazeData then return end
+
+        local now = RealTime()
+        local remaining = SuctionHazeData.untilTime - now
+        if remaining <= 0 then
+            SuctionHazeData = nil
+            return
+        end
+
+        local fade = math.Clamp(remaining / 0.34, 0, 1)
+        local pos = SuctionHazeData.pos
+        local direction = SuctionHazeData.direction
+        local right = direction:Angle():Right()
+        local up = direction:Angle():Up()
+        local scroll = (now * 2.2) % 1
+
+        render.SetMaterial(suctionWaveMat)
+
+        for strand = 1, 3 do
+            local previous
+            for segment = 0, 22 do
+                local t = segment / 22
+                local distance = Lerp(t, 150, 7)
+                local radius = Lerp(t, 34, 6)
+                local angle = now * 7.5 + t * math.pi * 4 + (strand - 1) * math.pi * 2 / 3
+                local point = pos
+                    + direction * distance
+                    + right * math.cos(angle) * radius
+                    + up * math.sin(angle) * radius
+
+                if previous then
+                    local width = Lerp(t, 1.0, 3.2)
+                    local alpha = math.floor((28 + t * 54) * fade)
+                    render.DrawBeam(previous, point, width, scroll + t * 2, Color(190, 220, 242, alpha))
+                end
+
+                previous = point
+            end
+        end
+
+        for ring = 1, 2 do
+            local center = pos + direction * (10 + ring * 17)
+            local radius = 5 + ring * 7 + math.sin(now * 10 + ring) * 2
+            local previous
+
+            for segment = 0, 20 do
+                local angle = segment / 20 * math.pi * 2 + now * (ring == 1 and 5 or -3.5)
+                local point = center
+                    + right * math.cos(angle) * radius
+                    + up * math.sin(angle) * radius
+
+                if previous then
+                    render.DrawBeam(previous, point, 1.7, scroll + segment / 20, Color(205, 230, 246, math.floor(42 * fade)))
+                end
+
+                previous = point
             end
         end
     end)
