@@ -877,26 +877,108 @@ if CLIENT then
     end
 
     local function GetPhysicsFallbackPoint(ent)
-        if not IsValid(ent) then return vector_origin end
+        if not IsValid(ent) then return vector_origin, Vector(0, 0, 1) end
 
-        local phys = ent:GetPhysicsObject()
-        if IsValid(phys) then
-            local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
-            local radius = math.max((maxs - mins):Length() * 0.35, 8)
-            return phys:GetPos() + VectorRand() * radius
+        local center = ent:WorldSpaceCenter()
+        local mins, maxs = ent:WorldSpaceAABB()
+        local direction = VectorRand()
+        if direction:LengthSqr() < 0.001 then
+            direction = Vector(0, 0, 1)
+        end
+        direction:Normalize()
+
+        local radius = math.max((maxs - center):Length(), (mins - center):Length()) + 12
+        local point
+        local ok = pcall(function()
+            point = ent:NearestPoint(center + direction * radius)
+        end)
+
+        if ok and isvector(point) and point:DistToSqr(center) > 0.01 then
+            local normal = point - center
+            normal:Normalize()
+            return point + normal * 5, normal
         end
 
-        return ent:WorldSpaceCenter() + VectorRand() * 15
+        return center + direction * math.max(radius - 5, 8), direction
+    end
+
+    local function BuildCollisionSurfacePool(ent, count)
+        if not IsValid(ent) then return nil end
+
+        local center = ent:WorldSpaceCenter()
+        local mins, maxs = ent:WorldSpaceAABB()
+        local radius = math.max((maxs - center):Length(), (mins - center):Length()) + 32
+        local pool = {}
+        local attempts = 0
+        local maxAttempts = count * 8
+
+        while #pool < count and attempts < maxAttempts do
+            attempts = attempts + 1
+
+            local direction = VectorRand()
+            if direction:LengthSqr() > 0.001 then
+                direction:Normalize()
+
+                local tr = util.TraceLine({
+                    start = center + direction * radius,
+                    endpos = center - direction * radius,
+                    mask = MASK_SOLID
+                })
+
+                if tr.Hit and not tr.StartSolid and tr.Entity == ent and tr.HitNormal:LengthSqr() > 0.5 then
+                    local localPos = ent:WorldToLocal(tr.HitPos)
+                    local localNormal = ent:WorldToLocal(tr.HitPos + tr.HitNormal) - localPos
+
+                    if localNormal:LengthSqr() > 0.001 then
+                        localNormal:Normalize()
+                        pool[#pool + 1] = {
+                            pos = localPos,
+                            normal = localNormal
+                        }
+                    end
+                end
+            end
+        end
+
+        if #pool == 0 then return nil end
+        return pool
     end
 
     local function SamplePointOnEntity(ent, samplePool, sampleMode, skeletonPoints)
         if skeletonPoints and #skeletonPoints > 0 then
-            return skeletonPoints[math.random(1, #skeletonPoints)] + VectorRand() * 2.5
+            local pos = skeletonPoints[math.random(1, #skeletonPoints)] + VectorRand() * 2.5
+            local normal = pos - ent:WorldSpaceCenter()
+            if normal:LengthSqr() < 0.001 then
+                normal = Vector(0, 0, 1)
+            end
+            normal:Normalize()
+            return pos + normal * 3, normal
         end
 
         if samplePool and #samplePool > 0 then
-            local p = samplePool[math.random(1, #samplePool)]
-            return LocalToWorldByMode(ent, p, sampleMode)
+            local sample = samplePool[math.random(1, #samplePool)]
+
+            if sampleMode == 3 then
+                local pos = ent:LocalToWorld(sample.pos)
+                local normalEnd = ent:LocalToWorld(sample.pos + sample.normal)
+                local normal = normalEnd - pos
+
+                if normal:LengthSqr() > 0.001 then
+                    normal:Normalize()
+                else
+                    normal = pos - ent:WorldSpaceCenter()
+                    if normal:LengthSqr() < 0.001 then normal = Vector(0, 0, 1) end
+                    normal:Normalize()
+                end
+
+                return pos + normal * 5, normal
+            end
+
+            local pos = LocalToWorldByMode(ent, sample, sampleMode)
+            local normal = pos - ent:WorldSpaceCenter()
+            if normal:LengthSqr() < 0.001 then normal = Vector(0, 0, 1) end
+            normal:Normalize()
+            return pos + normal * 5, normal
         end
 
         return GetPhysicsFallbackPoint(ent)
@@ -1081,14 +1163,21 @@ if CLIENT then
         table.insert(ActiveDepthEmitters, emitter)
 
         local isCharacter = ent:IsPlayer() or ent:IsNPC() or ent:GetClass() == "prop_ragdoll" or ent:GetClass() == "class C_ClientRagdoll" or ent:GetClass() == "class C_HL2MPRagdoll"
-        local meshData = not isCharacter and GetModelTriangles(ent:GetModel()) or nil
 
         local samplePool = nil
         local sampleMode = 1
 
-        if meshData then
-            sampleMode = ResolveMeshTransformMode(ent, meshData)
-            samplePool = GetOrBuildSamplePool(ent, meshData, sampleMode, 128)
+        if not isCharacter then
+            samplePool = BuildCollisionSurfacePool(ent, 64)
+            if samplePool and #samplePool >= 8 then
+                sampleMode = 3
+            else
+                local meshData = GetModelTriangles(ent:GetModel())
+                if meshData then
+                    sampleMode = ResolveMeshTransformMode(ent, meshData)
+                    samplePool = GetOrBuildSamplePool(ent, meshData, sampleMode, 128)
+                end
+            end
         end
 
         local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
@@ -1274,7 +1363,8 @@ if CLIENT then
         local emberChance = progress < 0.72 and fireIntensity > 0.1 and 0.15 or 0
 
         for i = 1, granted do
-            local spawnPos = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
+            local spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
+            local normalPush = surfaceNormal * math.Rand(12, 24)
 
             if math.random() < flameChance then
                 local fMat = flameMats[math.random(1, #flameMats)]
@@ -1282,7 +1372,7 @@ if CLIENT then
                 if flame then
                     local fScale = math.Clamp(state.sizeScale * (0.55 + 0.65 * fireIntensity), 0.45, 1.65)
                     local vScale = math.Clamp(fScale, 0.2, 1.35)
-                    flame:SetVelocity(Vector(math.Rand(-5, 5) * vScale, math.Rand(-5, 5) * vScale, math.Rand(12, 28) * vScale))
+                    flame:SetVelocity(Vector(math.Rand(-5, 5) * vScale, math.Rand(-5, 5) * vScale, math.Rand(12, 28) * vScale) + normalPush)
                     flame:SetDieTime(math.Rand(0.22, 0.4) * math.Clamp(0.65 + fScale * 0.3, 0.65, 1.2))
                     flame:SetStartAlpha(math.Rand(195, 250) * fireIntensity)
                     flame:SetEndAlpha(0)
@@ -1299,7 +1389,7 @@ if CLIENT then
             if fireIntensity > 0.08 and math.random() < 0.13 * fireIntensity then
                 local glow = state.emitter:Add(fireGlowMat, spawnPos + Vector(0, 0, 2))
                 if glow then
-                    glow:SetVelocity(Vector(math.Rand(-5, 5), math.Rand(-5, 5), math.Rand(10, 22)))
+                    glow:SetVelocity(Vector(math.Rand(-5, 5), math.Rand(-5, 5), math.Rand(10, 22)) + normalPush * 0.75)
                     glow:SetDieTime(math.Rand(0.24, 0.42))
                     glow:SetStartAlpha(math.Rand(95, 145) * fireIntensity)
                     glow:SetEndAlpha(0)
@@ -1321,7 +1411,7 @@ if CLIENT then
                     local ash = state.emitter:Add(ashMat, spawnPos)
                     if ash then
                         local aScale = math.Clamp(state.sizeScale, 0.3, 1.25)
-                        ash:SetVelocity(Vector(math.Rand(-6, 6) * aScale, math.Rand(-6, 6) * aScale, math.Rand(8, 22) * aScale))
+                        ash:SetVelocity(Vector(math.Rand(-6, 6) * aScale, math.Rand(-6, 6) * aScale, math.Rand(8, 22) * aScale) + normalPush * 0.45)
                         ash:SetDieTime(math.Rand(0.6, 1.2))
                         ash:SetStartAlpha(math.Rand(150, 220) * math.max(0.3, fireIntensity))
                         ash:SetEndAlpha(0)
