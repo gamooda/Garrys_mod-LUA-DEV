@@ -1146,7 +1146,7 @@ if CLIENT then
         ash:SetBounce(0.01)
         local shade = math.random(48, 88)
         ash:SetColor(shade, shade, shade)
-
+        RegisterGroundParticle(pos, CurTime() + dieTime, ash)
     end
 
     local function SpawnGroundPileParticle(pos, isFinal)
@@ -1219,8 +1219,9 @@ if CLIENT then
             local offset = VectorRand() * math.Rand(3, 18) * scale
             local ash = em:Add(ashMat, center + offset)
             if ash then
+                local dieTime = math.Rand(1.8, 3.6)
                 ash:SetVelocity(Vector(math.Rand(-45, 45), math.Rand(-45, 45), math.Rand(22, 88)) * scale)
-                ash:SetDieTime(math.Rand(1.8, 3.6))
+                ash:SetDieTime(dieTime)
                 ash:SetStartAlpha(math.Rand(145, 205))
                 ash:SetEndAlpha(0)
                 ash:SetStartSize(math.Rand(1.5, 3.0) * scale)
@@ -1230,6 +1231,7 @@ if CLIENT then
                 ash:SetColor(math.random(50, 92), math.random(48, 86), math.random(45, 78))
                 ash:SetGravity(Vector(0, 0, -88))
                 ash:SetAirResistance(12)
+                RegisterGroundParticle(center + offset, CurTime() + dieTime, ash)
             end
         end
     end
@@ -1906,7 +1908,7 @@ if CLIENT then
 
         for i = #SuctionActiveRecords, 1, -1 do
             local record = SuctionActiveRecords[i]
-            if not record or record.deathTime <= now then
+            if not record or (not record.sucking and record.deathTime <= now) then
                 table.remove(SuctionActiveRecords, i)
             else
                 local particlePos
@@ -1918,6 +1920,10 @@ if CLIENT then
                     record.deathTime = now
                     table.remove(SuctionActiveRecords, i)
                 else
+                    pcall(function()
+                        record.particle:SetDieTime(0.9)
+                    end)
+                    record.deathTime = math.max(record.deathTime, now + 0.9)
                     local delta = targetPos - particlePos
                     local distance = delta:Length()
 
@@ -1999,13 +2005,13 @@ if CLIENT then
         SuctionStartAccum = SuctionStartAccum - startBudget
 
         local center = ply:GetPos() + Vector(0, 0, 42)
-        local radiusSqr = 360 * 360
+        local radiusSqr = 520 * 520
         local cx = math.floor(center.x / GROUND_CELL_SIZE)
         local cy = math.floor(center.y / GROUND_CELL_SIZE)
         local started = 0
 
-        for dx = -4, 4 do
-            for dy = -4, 4 do
+        for dx = -6, 6 do
+            for dy = -6, 6 do
                 local cell = GroundHash[(cx + dx) .. "_" .. (cy + dy)]
                 if cell then
                     for i = 1, #cell do
