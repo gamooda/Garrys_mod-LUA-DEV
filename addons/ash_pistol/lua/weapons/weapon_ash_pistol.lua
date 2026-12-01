@@ -414,7 +414,7 @@ function SWEP:PrimaryAttack()
                         hitEntity = game.GetWorld()
                     end
 
-                    local decalScale = math.Rand(2.0, 2.8)
+                    local decalScale = math.Rand(0.8, 1.0)
 
                     net.Start("AshPistol_ScorchDecal")
                     net.WriteEntity(hitEntity)
