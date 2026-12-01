@@ -776,6 +776,7 @@ if CLIENT then
     end)
 
     local MeshCache = {}
+    local PhysicsMeshCache = {}
     local SamplePoolCache = {}
 
     local function GetModelTriangles(modelPath)
@@ -830,42 +831,60 @@ if CLIENT then
     end
 
     local function ResolveMeshTransformMode(ent, meshData)
-        if not IsValid(ent) then return 1 end
+        if not IsValid(ent) then return "local" end
         if ent.AshTransformMode then return ent.AshTransformMode end
 
-        local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
-        local pad = Vector(4, 4, 4)
-        local bMin, bMax = mins - pad, maxs + pad
+        ent:SetupBones()
 
+        local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
+        local pad = Vector(3, 3, 3)
+        local bMin, bMax = mins - pad, maxs + pad
         local mat = ent:GetBoneMatrix(0)
         local tris = meshData.triangles
-        local step = math.max(1, math.floor(#tris / 25))
-
         local hitsLocal = 0
         local hitsBone = 0
-        local samples = 0
 
-        for i = 1, #tris, step do
-            local center = (tris[i].v1 + tris[i].v2 + tris[i].v3) / 3
-            samples = samples + 1
+        local function insideBounds(pos)
+            return pos.x >= bMin.x and pos.x <= bMax.x
+                and pos.y >= bMin.y and pos.y <= bMax.y
+                and pos.z >= bMin.z and pos.z <= bMax.z
+        end
 
-            if center:WithinAABox(bMin, bMax) then
+        for i = 1, 24 do
+            local r = math.Rand(0, meshData.totalArea)
+            local low, high = 1, #tris
+            while low < high do
+                local mid = math.floor((low + high) * 0.5)
+                if tris[mid].cumArea < r then
+                    low = mid + 1
+                else
+                    high = mid
+                end
+            end
+
+            local tri = tris[low]
+            local root = math.sqrt(math.random())
+            local second = math.random()
+            local point = tri.v1 * (1 - root) + tri.v2 * (root * (1 - second)) + tri.v3 * (root * second)
+
+            if insideBounds(point) then
                 hitsLocal = hitsLocal + 1
             end
 
             if mat then
-                local wPos = mat * center
-                local lPos = ent:WorldToLocal(wPos)
-                if lPos:WithinAABox(bMin, bMax) then
+                local worldPoint = LocalToWorld(point, angle_zero, mat:GetTranslation(), mat:GetAngles())
+                if insideBounds(ent:WorldToLocal(worldPoint)) then
                     hitsBone = hitsBone + 1
                 end
             end
         end
 
-        if samples > 0 and hitsBone > hitsLocal then
-            ent.AshTransformMode = 2
+        if hitsBone > hitsLocal then
+            ent.AshTransformMode = "bone0"
+        elseif hitsLocal > 0 then
+            ent.AshTransformMode = "local"
         else
-            ent.AshTransformMode = 1
+            ent.AshTransformMode = "phys"
         end
 
         return ent.AshTransformMode
@@ -896,6 +915,54 @@ if CLIENT then
         return tri.v1 * a + tri.v2 * b + tri.v3 * c
     end
 
+    local function GetPhysicsTriangles(ent)
+        if not IsValid(ent) then return nil end
+
+        local modelPath = ent:GetModel() or ""
+        if PhysicsMeshCache[modelPath] then
+            return PhysicsMeshCache[modelPath]
+        end
+
+        local phys = ent:GetPhysicsObject()
+        if not IsValid(phys) then return nil end
+
+        local ok, mesh = pcall(function()
+            return phys:GetMesh()
+        end)
+        if not ok or not mesh or #mesh < 3 then return nil end
+
+        local triangles = {}
+        local totalArea = 0
+
+        for i = 1, #mesh - 2, 3 do
+            local v1 = mesh[i].pos
+            local v2 = mesh[i + 1].pos
+            local v3 = mesh[i + 2].pos
+
+            if v1 and v2 and v3 then
+                local area = (v2 - v1):Cross(v3 - v1):Length() * 0.5
+                if area > 0.001 then
+                    totalArea = totalArea + area
+                    triangles[#triangles + 1] = {
+                        v1 = v1,
+                        v2 = v2,
+                        v3 = v3,
+                        cumArea = totalArea
+                    }
+                end
+            end
+        end
+
+        if #triangles == 0 then return nil end
+
+        local data = {
+            triangles = triangles,
+            totalArea = totalArea
+        }
+        PhysicsMeshCache[modelPath] = data
+        return data
+    end
+
     local function GetOrBuildSamplePool(ent, meshData, mode, count)
         local modelPath = ent:GetModel()
         local key = modelPath .. "|" .. mode .. "|" .. count
@@ -913,10 +980,10 @@ if CLIENT then
     end
 
     local function LocalToWorldByMode(ent, localPos, mode)
-        if mode == 2 then
+        if mode == "bone0" then
             local mat = ent:GetBoneMatrix(0)
             if mat then
-                return mat * localPos
+                return LocalToWorld(localPos, angle_zero, mat:GetTranslation(), mat:GetAngles())
             end
         end
         return ent:LocalToWorld(localPos)
@@ -1086,11 +1153,23 @@ if CLIENT then
         return GetPhysicsFallbackPoint(ent)
     end
 
-    local function SampleAshContourPoint(ent, meshData, transformMode, samplePool, sampleMode, skeletonPoints)
+    local function SampleAshContourPoint(ent, meshData, physicsMeshData, transformMode, samplePool, sampleMode, skeletonPoints)
         if not IsValid(ent) then return nil end
 
         if skeletonPoints and #skeletonPoints > 0 then
             return skeletonPoints[math.random(1, #skeletonPoints)] + VectorRand() * 2.5
+        end
+
+        if samplePool and #samplePool > 0 then
+            local sample = samplePool[math.random(1, #samplePool)]
+            if sampleMode == 3 then
+                return ent:LocalToWorld(sample.pos)
+            end
+            return LocalToWorldByMode(ent, sample, sampleMode)
+        end
+
+        if transformMode == "phys" and physicsMeshData and physicsMeshData.totalArea > 0 then
+            return ent:LocalToWorld(SampleLocalMeshPoint(physicsMeshData))
         end
 
         if meshData and meshData.totalArea > 0 then
@@ -1098,7 +1177,7 @@ if CLIENT then
             return LocalToWorldByMode(ent, localPos, transformMode)
         end
 
-        local pos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
+        local pos = SamplePointOnEntity(ent, nil, 1, nil)
         return pos
     end
 
@@ -1218,16 +1297,16 @@ if CLIENT then
         if not ash then return end
 
         ash:SetVelocity(Vector(math.Rand(-6, 6), math.Rand(-6, 6), math.Rand(-2, 3)))
-        ash:SetDieTime(math.Rand(9, 15))
-        ash:SetStartAlpha(math.Rand(215, 255))
+        ash:SetDieTime(math.Rand(12, 18))
+        ash:SetStartAlpha(math.Rand(230, 255))
         ash:SetEndAlpha(0)
-        ash:SetStartSize(math.Rand(2.2, 4.8) * sizeScale)
-        ash:SetEndSize(math.Rand(1.8, 3.8) * sizeScale)
+        ash:SetStartSize(math.Rand(3.0, 5.8) * sizeScale)
+        ash:SetEndSize(math.Rand(2.0, 4.2) * sizeScale)
         ash:SetRoll(math.Rand(0, 360))
         ash:SetRollDelta(0)
-        local shade = math.random(20, 52)
+        local shade = math.random(58, 96)
         ash:SetColor(shade, shade, shade)
-        ash:SetGravity(Vector(0, 0, -25))
+        ash:SetGravity(Vector(0, 0, -18))
         ash:SetCollide(true)
         ash:SetBounce(0.02)
         ash:SetAirResistance(120)
@@ -1299,8 +1378,8 @@ if CLIENT then
 
     local function SpawnFinalAshPile(samples, fallbackPos, spread, isCharacter, ent, areaScale, sizeScale)
         local sampleCount = samples and #samples or 0
-        local targetVisualCount = math.Clamp(math.floor(45 + (areaScale or 1) * 4), 42, 60)
-        local spreadRadius = math.Clamp((sizeScale or 1) * 14, 6, 34)
+        local targetVisualCount = math.Clamp(math.floor(72 + (areaScale or 1) * 10), 65, 110)
+        local spreadRadius = math.Clamp((sizeScale or 1) * 18, 8, 44)
         local collectibleCount = isCharacter and 6 or 8
 
         if sampleCount > 0 then
@@ -1406,18 +1485,28 @@ if CLIENT then
         local samplePool = nil
         local sampleMode = 1
         local contourMeshData = nil
-        local contourSampleMode = 1
+        local contourPhysicsMeshData = nil
+        local contourSampleMode = "local"
 
         if not isCharacter then
             contourMeshData = GetModelTriangles(ent:GetModel())
             if contourMeshData then
                 contourSampleMode = ResolveMeshTransformMode(ent, contourMeshData)
+                if contourSampleMode == "phys" then
+                    contourPhysicsMeshData = GetPhysicsTriangles(ent)
+                end
             end
 
             samplePool = BuildCollisionSurfacePool(ent, 32)
             if samplePool and #samplePool > 0 then
                 sampleMode = 3
+            elseif contourSampleMode == "phys" and contourPhysicsMeshData then
+                sampleMode = "phys"
+                samplePool = GetOrBuildSamplePool(ent, contourPhysicsMeshData, sampleMode, 128)
             elseif contourMeshData then
+                if contourSampleMode == "phys" then
+                    contourSampleMode = "local"
+                end
                 sampleMode = contourSampleMode
                 samplePool = GetOrBuildSamplePool(ent, contourMeshData, sampleMode, 128)
             end
@@ -1487,6 +1576,7 @@ if CLIENT then
             samplePool = samplePool,
             sampleMode = sampleMode,
             contourMeshData = contourMeshData,
+            contourPhysicsMeshData = contourPhysicsMeshData,
             contourSampleMode = contourSampleMode,
             nextContourSampleTime = 0,
             sizeScale = sizeScale,
@@ -1577,6 +1667,7 @@ if CLIENT then
                 local samplePos = SampleAshContourPoint(
                     ent,
                     state.contourMeshData,
+                    state.contourPhysicsMeshData,
                     state.contourSampleMode,
                     state.samplePool,
                     state.sampleMode,
