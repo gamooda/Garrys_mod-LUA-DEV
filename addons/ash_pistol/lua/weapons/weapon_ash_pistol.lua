@@ -641,16 +641,12 @@ if CLIENT then
         return 0
     end
 
-    hook.Add("PreDrawTranslucentRenderables", "AshPistol_RenderGroundAsh", function(bDrawingDepth, bDrawingSkybox)
+    hook.Add("PreDrawTranslucentRenderables", "AshPistol_RenderParticles", function(bDrawingDepth, bDrawingSkybox)
         if bDrawingDepth or bDrawingSkybox then return end
+
         if PersistentAshEmitter and PersistentAshEmitter:IsValid() then
             PersistentAshEmitter:Draw()
         end
-    end)
-
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_RenderParticles", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox then return end
-        if #ActiveDepthEmitters == 0 then return end
 
         for i = #ActiveDepthEmitters, 1, -1 do
             local em = ActiveDepthEmitters[i]
