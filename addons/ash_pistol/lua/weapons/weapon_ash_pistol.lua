@@ -501,6 +501,69 @@ function SWEP:OnRemove()
 end
 
 if CLIENT then
+    local GetAshMuzzlePosition
+    local nozzleGlowMat = Material("sprites/light_glow02_add")
+
+    local function GetAshNozzleHeat(wep)
+        local target = wep:GetNW2Bool("AshFiring", false) and 1 or 0
+        if wep.AshLocalFireUntil and wep.AshLocalFireUntil > CurTime() then
+            target = 1
+        end
+        local current = wep.AshVisualHeat or 0
+        local speed = target > current and 12 or 2.4
+        wep.AshVisualHeat = Lerp(math.Clamp(FrameTime() * speed, 0, 1), current, target)
+        return wep.AshVisualHeat
+    end
+
+    local function DrawAshFuelDisplay(wep, muzzlePos, aimVec)
+        if not muzzlePos or not aimVec then return end
+
+        local ammo = math.max(wep:Clip1(), 0)
+        local maxAmmo = math.max(wep.Primary.ClipSize, 1)
+        local fraction = math.Clamp(ammo / maxAmmo, 0, 1)
+        local heat = GetAshNozzleHeat(wep)
+        local low = fraction <= 0.2
+        local pulse = 0.5 + math.sin(CurTime() * 9) * 0.5
+        local accent = low and Color(255, 42, 24, 150 + pulse * 105) or Color(255, 132, 48, 245)
+        local numberColor = low and Color(255, 70 + pulse * 80, 45) or Color(255, 220, 175)
+        local right = aimVec:Angle():Right()
+        local up = aimVec:Angle():Up()
+        local panelPos = muzzlePos - aimVec * 25 + right * 7 + up * 5
+        local panelAng = (EyePos() - panelPos):Angle()
+
+        cam.Start3D2D(panelPos, panelAng, 0.032)
+            draw.RoundedBox(3, -43, -16, 86, 32, Color(7, 10, 13, 242))
+            surface.SetDrawColor(105, 66, 39, 255)
+            surface.DrawOutlinedRect(-43, -16, 86, 32, 1)
+            surface.SetDrawColor(accent)
+            surface.DrawRect(-40, -13, 3, 26)
+            draw.SimpleText("ASH // FUEL", "DermaDefaultBold", -34, -8, Color(195, 170, 145), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(string.format("%03d", ammo), "DermaLarge", 36, -8, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            for i = 1, 10 do
+                local filled = i <= math.ceil(fraction * 10)
+                local color
+                if filled then
+                    color = low and Color(255, 45, 25, 210) or Color(255, 126, 42, 235)
+                else
+                    color = Color(38, 43, 47, 240)
+                end
+                surface.SetDrawColor(color)
+                surface.DrawRect(-35 + (i - 1) * 7, 8, 5, 4)
+            end
+            surface.SetDrawColor(heat > 0.15 and Color(255, 70, 18, 210) or Color(72, 80, 82, 200))
+            surface.DrawRect(24, 12, 10, 1)
+        cam.End3D2D()
+
+        if heat > 0.015 then
+            local outer = 3 + heat * 8
+            local inner = 1.5 + heat * 4
+            local alpha = math.floor(heat * 210)
+            render.SetMaterial(nozzleGlowMat)
+            render.DrawSprite(muzzlePos + aimVec * 1.5, outer * 2, outer * 2, Color(255, 38, 8, alpha))
+            render.DrawSprite(muzzlePos + aimVec * 2.2, inner * 2, inner * 2, Color(255, 155, 62, math.floor(alpha * 0.9)))
+        end
+    end
+
     function SWEP:DrawWorldModel()
         if not IsValid(self.AshWorldModel) then
             self.AshWorldModel = ClientsideModel(self.WorldModel, RENDERGROUP_OPAQUE)
