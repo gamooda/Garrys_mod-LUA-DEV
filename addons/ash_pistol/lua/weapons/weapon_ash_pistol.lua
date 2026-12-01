@@ -1199,8 +1199,9 @@ if CLIENT then
             local offset = VectorRand() * math.Rand(2, 13) * scale
             local smoke = em:Add(smokeMat, center + offset)
             if smoke then
+                local dieTime = math.Rand(1.8, 3.1)
                 smoke:SetVelocity(Vector(math.Rand(-24, 24), math.Rand(-24, 24), math.Rand(28, 72)) * scale)
-                smoke:SetDieTime(math.Rand(1.8, 3.1))
+                smoke:SetDieTime(dieTime)
                 smoke:SetStartAlpha(math.Rand(95, 145))
                 smoke:SetEndAlpha(0)
                 smoke:SetStartSize(math.Rand(10, 18) * scale)
@@ -1210,6 +1211,7 @@ if CLIENT then
                 smoke:SetColor(math.random(75, 105), math.random(70, 95), math.random(65, 88))
                 smoke:SetGravity(Vector(0, 0, -5))
                 smoke:SetAirResistance(18)
+                RegisterGroundParticle(center + offset, CurTime() + dieTime, smoke)
             end
         end
 
