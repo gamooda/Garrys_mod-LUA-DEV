@@ -511,14 +511,19 @@ if CLIENT then
         return cx .. "_" .. cy
     end
 
-    local function RegisterGroundParticle(pos, deathTime)
+    local function RegisterGroundParticle(pos, deathTime, particle)
         local key = GetCellKey(pos)
         local cell = GroundHash[key]
         if not cell then
             cell = {}
             GroundHash[key] = cell
         end
-        cell[#cell + 1] = deathTime
+        cell[#cell + 1] = {
+            pos = Vector(pos.x, pos.y, pos.z),
+            deathTime = deathTime,
+            particle = particle,
+            lastKick = 0
+        }
     end
 
     local function GetNearbyGroundCount(pos)
@@ -532,7 +537,7 @@ if CLIENT then
                 local cell = GroundHash[(cx + dx) .. "_" .. (cy + dy)]
                 if cell then
                     for i = 1, #cell do
-                        if cell[i] > now then
+                        if cell[i].deathTime > now then
                             total = total + 1
                         end
                     end
@@ -548,7 +553,7 @@ if CLIENT then
         for key, cell in pairs(GroundHash) do
             local newList = {}
             for i = 1, #cell do
-                if cell[i] > now then
+                if cell[i].deathTime > now then
                     newList[#newList + 1] = cell[i]
                 end
             end
@@ -624,7 +629,6 @@ if CLIENT then
         if not PersistentAshEmitter or not PersistentAshEmitter:IsValid() then
             PersistentAshEmitter = ParticleEmitter(vector_origin, false)
             PersistentAshEmitter:SetNoDraw(true)
-            table.insert(ActiveDepthEmitters, PersistentAshEmitter)
         end
         return PersistentAshEmitter
     end
@@ -636,6 +640,13 @@ if CLIENT then
         end
         return 0
     end
+
+    hook.Add("PreDrawTranslucentRenderables", "AshPistol_RenderGroundAsh", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox then return end
+        if PersistentAshEmitter and PersistentAshEmitter:IsValid() then
+            PersistentAshEmitter:Draw()
+        end
+    end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_RenderParticles", function(bDrawingDepth, bDrawingSkybox)
         if bDrawingDepth or bDrawingSkybox then return end
@@ -941,7 +952,6 @@ if CLIENT then
         local shade = math.random(22, 60)
         ash:SetColor(shade, shade, shade)
 
-        RegisterGroundParticle(pos, CurTime() + dieTime)
     end
 
     local function SpawnGroundPileParticle(pos, isFinal)
@@ -978,7 +988,7 @@ if CLIENT then
         ash:SetGravity(Vector(0, 0, -0.5))
         ash:SetAirResistance(400)
 
-        RegisterGroundParticle(pos, CurTime() + dieTime)
+        RegisterGroundParticle(pos, CurTime() + dieTime, ash)
     end
 
     local function TraceToGround(fromPos)
@@ -1391,9 +1401,63 @@ if CLIENT then
         CleanupGroundHash()
     end)
 
+    local function KickGroundAsh(pos, velDir, speed)
+        local now = CurTime()
+        local cx = math.floor(pos.x / GROUND_CELL_SIZE)
+        local cy = math.floor(pos.y / GROUND_CELL_SIZE)
+        local kicked = 0
+        local radiusSqr = 42 * 42
+        local maxKicked = math.Clamp(math.floor(speed / 35), 5, 22)
+
+        for dx = -1, 1 do
+            for dy = -1, 1 do
+                local key = (cx + dx) .. "_" .. (cy + dy)
+                local cell = GroundHash[key]
+                if cell then
+                    for i = 1, #cell do
+                        local record = cell[i]
+                        if record.deathTime > now and now - record.lastKick > 0.18 and record.pos:DistToSqr(pos) <= radiusSqr then
+                            local away = Vector(record.pos.x - pos.x, record.pos.y - pos.y, 0)
+                            if away:LengthSqr() < 0.01 then
+                                away = VectorRand()
+                                away.z = 0
+                            end
+                            away:Normalize()
+
+                            local movedPos = record.pos + away * math.Rand(1.5, 4.5) + Vector(0, 0, 1)
+                            local particle = record.particle
+                            local ok = pcall(function()
+                                particle:SetPos(movedPos)
+                                particle:SetVelocity(Vector(
+                                    away.x * math.Rand(18, 42) + velDir.x * math.Rand(4, 14),
+                                    away.y * math.Rand(18, 42) + velDir.y * math.Rand(4, 14),
+                                    math.Rand(24, 58) + speed * 0.04
+                                ))
+                                particle:SetGravity(Vector(0, 0, -105))
+                                particle:SetAirResistance(22)
+                                particle:SetCollide(true)
+                                particle:SetBounce(math.Rand(0.03, 0.1))
+                            end)
+
+                            if ok then
+                                record.pos = movedPos
+                                record.lastKick = now
+                                kicked = kicked + 1
+                                if kicked >= maxKicked then return kicked end
+                            else
+                                record.deathTime = now
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        return kicked
+    end
+
     hook.Add("PlayerFootstep", "AshPistol_FootstepDust", function(ply, pos, foot, sound, volume, filter)
         if not IsValid(ply) or not ply:Alive() then return end
-        if ply ~= LocalPlayer() then return end
 
         local vel = ply:GetVelocity()
         local speed = vel:Length()
@@ -1406,12 +1470,12 @@ if CLIENT then
         if not em then return end
 
         local velDir = vel * (1 / math.max(speed, 1))
+        KickGroundAsh(pos, velDir, speed)
         local dustCount = math.Clamp(math.floor(speed / 80), 1, 5)
 
         for i = 1, dustCount do
             local ash = em:Add(ashMat, pos + Vector(math.Rand(-6, 6), math.Rand(-6, 6), 2))
             if ash then
-
                 local sideVel = Vector(math.Rand(-25, 25), math.Rand(-25, 25), math.Rand(12, 28))
                 ash:SetVelocity(sideVel + velDir * math.Rand(8, 25))
                 ash:SetDieTime(math.Rand(0.5, 1.1))
