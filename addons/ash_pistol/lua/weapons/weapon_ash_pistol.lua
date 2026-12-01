@@ -27,7 +27,7 @@ SWEP.UseHands = false
 SWEP.ShowWorldModel = false
 SWEP.BobScale = 1.0
 SWEP.SwayScale = 1.0
-SWEP.DrawAmmo = true
+SWEP.DrawAmmo = false
 SWEP.IconOverride = "entities/weapon_ash_pistol.png"
 SWEP.DrawWeaponInfoBox = false
 SWEP.BounceWeaponIcon = false
@@ -355,6 +355,16 @@ function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
 end
 
+function SWEP:Think()
+    if SERVER then
+        local owner = self:GetOwner()
+        local firing = IsValid(owner) and owner:KeyDown(IN_ATTACK) and self:Clip1() > 0
+        if self:GetNW2Bool("AshFiring", false) ~= firing then
+            self:SetNW2Bool("AshFiring", firing)
+        end
+    end
+end
+
 function SWEP:Precache()
     util.PrecacheSound(self.Sounds.Empty)
     util.PrecacheSound(self.Sounds.Reload)
@@ -376,10 +386,12 @@ function SWEP:PrimaryAttack()
     self:TakePrimaryAmmo(1)
 
     if CLIENT then
+        self.AshLocalFireUntil = CurTime() + 0.18
         self:StartFlameSound()
     end
 
     if SERVER then
+        self:SetNW2Bool("AshFiring", true)
         local owner = self:GetOwner()
         if not IsValid(owner) then return end
 
@@ -466,6 +478,9 @@ function SWEP:Reload()
 end
 
 function SWEP:Holster()
+    if SERVER then
+        self:SetNW2Bool("AshFiring", false)
+    end
     if CLIENT then
         self:StopFlameSound()
     end
@@ -473,6 +488,9 @@ function SWEP:Holster()
 end
 
 function SWEP:OnRemove()
+    if SERVER then
+        self:SetNW2Bool("AshFiring", false)
+    end
     if CLIENT then
         self:StopFlameSound()
         if IsValid(self.AshWorldModel) then
