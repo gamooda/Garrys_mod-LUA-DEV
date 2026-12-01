@@ -1,6 +1,6 @@
 "UnlitGeneric"
 {
-	"$basetexture" "effects/killicons/weapon_smod_flamer"
+	"$basetexture" "effects/killicons/weapon_ash_pistol"
 	"$ignorez"			1
 	"$vertexcolor" 		1
 	"$vertexalpha" 		1
