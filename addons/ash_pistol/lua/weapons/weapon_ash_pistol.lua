@@ -126,6 +126,7 @@ if SERVER then
     util.AddNetworkString("AshPistol_TransferRagdoll")
     util.AddNetworkString("AshPistol_StopEffect")
     util.AddNetworkString("AshPistol_FootstepKick")
+    util.AddNetworkString("AshPistol_FireStream")
 
     hook.Add("PlayerFootstep", "AshPistol_ServerFootstep", function(ply, pos)
         if not IsValid(ply) or not ply:Alive() then return end
@@ -377,6 +378,13 @@ function SWEP:PrimaryAttack()
 
         local shootPos = owner:GetShootPos()
         local aimVec = owner:GetAimVector()
+
+        if owner:IsPlayer() then
+            net.Start("AshPistol_FireStream")
+            net.WriteVector(aimVec)
+            net.Send(owner)
+        end
+
         local maxRange = 280
 
         local tr = util.TraceLine({
@@ -1526,6 +1534,13 @@ if CLIENT then
     local StreamEmitter = nil
     local StreamAccum = 0
     local StreamLastUpdate = RealTime()
+    local StreamFiringUntil = 0
+    local StreamAimVector = nil
+
+    net.Receive("AshPistol_FireStream", function()
+        StreamAimVector = net.ReadVector()
+        StreamFiringUntil = RealTime() + 0.2
+    end)
 
     local function GetMuzzlePosition(ply)
         local vm = ply:GetViewModel()
@@ -1550,6 +1565,8 @@ if CLIENT then
 
         local wep = ply:GetActiveWeapon()
         if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
+            StreamFiringUntil = 0
+            StreamAimVector = nil
             if StreamEmitter then
                 StreamEmitter:Finish()
                 StreamEmitter = nil
@@ -1557,9 +1574,10 @@ if CLIENT then
             return
         end
 
-        local isFiring = ply:KeyDown(IN_ATTACK) and wep:Clip1() > 0
+        local isFiring = StreamFiringUntil > RealTime()
 
         if not isFiring then
+            StreamAimVector = nil
             wep:StopFlameSound()
             if StreamEmitter then
                 StreamEmitter:Finish()
@@ -1579,7 +1597,7 @@ if CLIENT then
         if dt > 0.1 then dt = 0.1 end
 
         local muzzlePos = GetMuzzlePosition(ply)
-        local aimVec = ply:GetAimVector()
+        local aimVec = StreamAimVector or ply:GetAimVector()
 
         if not StreamEmitter then
             StreamEmitter = ParticleEmitter(muzzlePos, false)
