@@ -598,6 +598,17 @@ if CLIENT then
         end
 
         self.AshWorldModel:DrawModel()
+
+        if IsValid(owner) and GetAshMuzzlePosition then
+            DrawAshFuelDisplay(self, GetAshMuzzlePosition(owner), owner:GetAimVector())
+        end
+    end
+
+    function SWEP:ViewModelDrawn(vm)
+        local owner = self:GetOwner()
+        if not IsValid(owner) or owner ~= LocalPlayer() then return end
+        if not GetAshMuzzlePosition then return end
+        DrawAshFuelDisplay(self, GetAshMuzzlePosition(owner, vm), owner:GetAimVector())
     end
 
     local ashMat = Material("particle/smokesprites_0001")
@@ -1967,8 +1978,8 @@ if CLIENT then
         StreamFiringUntil = RealTime() + 0.2
     end)
 
-    local function GetMuzzlePosition(ply)
-        local vm = ply:GetViewModel()
+    GetAshMuzzlePosition = function(ply, viewModel)
+        local vm = IsValid(viewModel) and viewModel or ply:GetViewModel()
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
             local pos, ang = vm:GetBonePosition(0)
             if pos and ang then
@@ -2039,7 +2050,7 @@ if CLIENT then
         if dt < 0 then dt = 0 end
         if dt > 0.1 then dt = 0.1 end
 
-        local muzzlePos = GetMuzzlePosition(ply)
+        local muzzlePos = GetAshMuzzlePosition(ply, ply:GetViewModel())
         local aimVec = StreamAimVector or ply:GetAimVector()
         StreamHazeData = {
             pos = muzzlePos,
