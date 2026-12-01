@@ -501,30 +501,20 @@ if CLIENT then
     local scorchFadeMats = {}
 
     for i = 1, 2 do
-        local textureMat = Material("decals/scorch" .. i)
-        local texture = not textureMat:IsError() and textureMat:GetTexture("$basetexture") or nil
+        local texturePath = "decals/scorch" .. i
+        local fadeMat = CreateMaterial("ashpistol_scorch_modulate_" .. i, "DecalModulate", {
+            ["$basetexture"] = texturePath,
+            ["$translucent"] = "1",
+            ["$decal"] = "1",
+            ["$decalscale"] = "0.25",
+            ["$alpha"] = "1"
+        })
 
-        if texture and not texture:IsErrorTexture() then
-            local fadeMat = CreateMaterial("ashpistol_scorch_modulate_" .. i, "DecalModulate", {
-                ["$basetexture"] = texture:GetName(),
-                ["$translucent"] = "1",
-                ["$decal"] = "1",
-                ["$decalscale"] = "0.25",
-                ["$alpha"] = "1"
-            })
-
-            if fadeMat and not fadeMat:IsError() then
+        if fadeMat and not fadeMat:IsError() then
+            local texture = fadeMat:GetTexture("$basetexture")
+            if texture and not texture:IsErrorTexture() then
                 table.insert(scorchFadeMats, fadeMat)
             end
-        elseif not textureMat:IsError() then
-            table.insert(scorchFadeMats, textureMat)
-        end
-    end
-
-    if #scorchFadeMats == 0 then
-        local fallback = Material("decals/scorch1")
-        if not fallback:IsError() then
-            scorchFadeMats[1] = fallback
         end
     end
 
