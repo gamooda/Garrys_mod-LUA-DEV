@@ -685,7 +685,7 @@ if CLIENT then
         return 0
     end
 
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FadingScorchDecals", function(bDrawingDepth, bDrawingSkybox)
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_ScorchMarkRenderer", function(bDrawingDepth, bDrawingSkybox)
         if bDrawingDepth or bDrawingSkybox or #scorchFadeMats == 0 then return end
 
         local now = CurTime()
