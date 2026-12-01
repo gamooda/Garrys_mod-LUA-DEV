@@ -522,6 +522,8 @@ if CLIENT then
 
     local GroundHash = {}
     local GROUND_CELL_SIZE = 100
+    local GroundSpawnFrame = -1
+    local GroundSpawnFrameCount = 0
 
     local function GetCellKey(pos)
         local cx = math.floor(pos.x / GROUND_CELL_SIZE)
@@ -1320,12 +1322,19 @@ if CLIENT then
         if nowRT - state.lastGroundSpawnTime >= groundInterval then
             state.lastGroundSpawnTime = nowRT
 
+            if GroundSpawnFrame ~= FrameNumber() then
+                GroundSpawnFrame = FrameNumber()
+                GroundSpawnFrameCount = 0
+            end
+
             local pileCount = math.floor(2 + math.random() * 3)
             for gi = 1, pileCount do
+                if GroundSpawnFrameCount >= 4 then break end
                 local samplePos = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
                 local groundPos = TraceToGround(samplePos)
                 if groundPos then
                     SpawnGroundPileParticle(groundPos, false)
+                    GroundSpawnFrameCount = GroundSpawnFrameCount + 1
                 end
             end
         end
@@ -1358,6 +1367,11 @@ if CLIENT then
             dist = dist
         }
     end
+
+    local EffectSmokeFrame = -1
+    local EffectSmokeFrameCount = 0
+    local EffectHotSpotFrame = -1
+    local EffectHotSpotFrameCount = 0
 
     local function SpawnEffectParticles(entry, granted, allowDlight)
         if granted <= 0 and not allowDlight then return end
@@ -1397,6 +1411,17 @@ if CLIENT then
         local emberChance = progress < 0.82 and fireIntensity > 0.1 and 0.23 or 0
         local smokeSpawned = false
         local hotSpotSpawned = false
+        local frame = FrameNumber()
+
+        if EffectSmokeFrame ~= frame then
+            EffectSmokeFrame = frame
+            EffectSmokeFrameCount = 0
+        end
+
+        if EffectHotSpotFrame ~= frame then
+            EffectHotSpotFrame = frame
+            EffectHotSpotFrameCount = 0
+        end
 
         for i = 1, granted do
             local spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
@@ -1446,8 +1471,9 @@ if CLIENT then
                 end
             end
 
-            if not smokeSpawned and CurTime() >= (state.nextSmokeSpawn or 0) then
+            if not smokeSpawned and EffectSmokeFrameCount < 3 and CurTime() >= (state.nextSmokeSpawn or 0) then
                 smokeSpawned = true
+                EffectSmokeFrameCount = EffectSmokeFrameCount + 1
                 state.nextSmokeSpawn = CurTime() + math.Rand(0.085, 0.15)
 
                 local smoke = state.emitter:Add(smokeMat, spawnPos + surfaceNormal * 3)
@@ -1468,8 +1494,9 @@ if CLIENT then
                 end
             end
 
-            if not hotSpotSpawned and CurTime() >= (state.nextHotSpotSpawn or 0) then
+            if not hotSpotSpawned and EffectHotSpotFrameCount < 2 and CurTime() >= (state.nextHotSpotSpawn or 0) then
                 hotSpotSpawned = true
+                EffectHotSpotFrameCount = EffectHotSpotFrameCount + 1
                 state.nextHotSpotSpawn = CurTime() + math.Rand(0.22, 0.38)
 
                 local hotSpot = state.emitter:Add(emberMat, spawnPos + surfaceNormal * 1.5)
