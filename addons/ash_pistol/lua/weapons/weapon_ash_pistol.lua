@@ -680,16 +680,36 @@ if CLIENT then
     end
 
     function SWEP:StartSuctionSound()
-        if not self.SuctionSound then
-            self.SuctionSound = CreateSound(self, "weapons/physcannon/energy_sing_loop4.wav")
+        if not self.SuctionHumSound then
+            self.SuctionHumSound = CreateSound(self, "ambient/machines/air_conditioner_loop_1.wav")
+        end
+        if not self.SuctionAirSound then
+            self.SuctionAirSound = CreateSound(self, "ambient/gas/cannister_loop.wav")
         end
 
-        if not self.AshSuctionSoundActive and self.SuctionSound then
+        if not self.AshSuctionSoundActive then
             self.AshSuctionSoundActive = true
             self.AshSuctionSoundToken = (self.AshSuctionSoundToken or 0) + 1
-            local pitch = math.random(84, 108)
-            self.SuctionSound:PlayEx(0.01, pitch)
-            self.SuctionSound:ChangeVolume(0.44, 0.38)
+            local humPitch = math.random(96, 102)
+            local airPitch = math.random(94, 104)
+
+            if self.SuctionHumSound then
+                if self.SuctionHumSound:IsPlaying() then
+                    self.SuctionHumSound:ChangePitch(humPitch, 0.16)
+                else
+                    self.SuctionHumSound:PlayEx(0.01, humPitch)
+                end
+                self.SuctionHumSound:ChangeVolume(0.25, 0.34)
+            end
+
+            if self.SuctionAirSound then
+                if self.SuctionAirSound:IsPlaying() then
+                    self.SuctionAirSound:ChangePitch(airPitch, 0.16)
+                else
+                    self.SuctionAirSound:PlayEx(0.01, airPitch)
+                end
+                self.SuctionAirSound:ChangeVolume(0.13, 0.32)
+            end
         end
     end
 
@@ -700,15 +720,21 @@ if CLIENT then
         self.AshSuctionSoundToken = (self.AshSuctionSoundToken or 0) + 1
         local token = self.AshSuctionSoundToken
 
-        if self.SuctionSound and self.SuctionSound:IsPlaying() then
-            self.SuctionSound:ChangeVolume(0, 0.24)
+        if self.SuctionHumSound and self.SuctionHumSound:IsPlaying() then
+            self.SuctionHumSound:ChangeVolume(0, 0.20)
+        end
+        if self.SuctionAirSound and self.SuctionAirSound:IsPlaying() then
+            self.SuctionAirSound:ChangeVolume(0, 0.20)
         end
 
-        timer.Simple(0.27, function()
+        timer.Simple(0.23, function()
             if not IsValid(self) then return end
             if self.AshSuctionSoundToken ~= token or self.AshSuctionSoundActive then return end
-            if self.SuctionSound and self.SuctionSound:IsPlaying() then
-                self.SuctionSound:Stop()
+            if self.SuctionHumSound and self.SuctionHumSound:IsPlaying() then
+                self.SuctionHumSound:Stop()
+            end
+            if self.SuctionAirSound and self.SuctionAirSound:IsPlaying() then
+                self.SuctionAirSound:Stop()
             end
         end)
     end
@@ -2092,8 +2118,6 @@ if CLIENT then
     local StreamFiringUntil = 0
     local StreamAimVector = nil
     local StreamHazeData = nil
-    local SuctionHazeData = nil
-    local SuctionWasActive = false
     local StreamImpactLast = 0
 
     local function SpawnStreamImpactPuff(pos, normal)
@@ -2186,8 +2210,6 @@ if CLIENT then
             StreamFiringUntil = 0
             StreamAimVector = nil
             StreamHazeData = nil
-            SuctionHazeData = nil
-            SuctionWasActive = false
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             ResetSuction()
@@ -2210,20 +2232,6 @@ if CLIENT then
         local muzzlePos = GetMuzzlePosition(ply)
         local aimVec = StreamAimVector or ply:GetAimVector()
 
-        if isSucking then
-            SuctionWasActive = true
-            SuctionHazeData = {
-                pos = muzzlePos,
-                direction = aimVec,
-                untilTime = nowRT + 0.14
-            }
-        elseif SuctionWasActive then
-            SuctionWasActive = false
-            if SuctionHazeData then
-                SuctionHazeData.untilTime = nowRT + 0.34
-            end
-        end
-
         if not isFiring and not isSucking then
             StreamAimVector = nil
             StreamHazeData = nil
@@ -2245,12 +2253,12 @@ if CLIENT then
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
             if suctionLight then
                 suctionLight.pos = muzzlePos
-                suctionLight.r = 155
-                suctionLight.g = 185
-                suctionLight.b = 210
-                suctionLight.brightness = 0.35
-                suctionLight.Decay = 500
-                suctionLight.Size = 72
+                suctionLight.r = 255
+                suctionLight.g = 190
+                suctionLight.b = 125
+                suctionLight.brightness = 0.48
+                suctionLight.Decay = 650
+                suctionLight.Size = 82
                 suctionLight.DieTime = CurTime() + 0.06
             end
         else
@@ -2405,68 +2413,25 @@ if CLIENT then
         end
     end)
 
-    local suctionWaveMat = Material("cable/blue_elec")
-    if suctionWaveMat:IsError() then
-        suctionWaveMat = Material("cable/rope")
-    end
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionParticleGlow", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or #SuctionActiveRecords == 0 then return end
 
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionWave", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox or not SuctionHazeData then return end
-
+        render.SetMaterial(emberMat)
         local now = RealTime()
-        local remaining = SuctionHazeData.untilTime - now
-        if remaining <= 0 then
-            SuctionHazeData = nil
-            return
-        end
 
-        local fade = math.Clamp(remaining / 0.34, 0, 1)
-        local pos = SuctionHazeData.pos
-        local direction = SuctionHazeData.direction
-        local right = direction:Angle():Right()
-        local up = direction:Angle():Up()
-        local scroll = (now * 2.2) % 1
+        for i = 1, #SuctionActiveRecords do
+            local record = SuctionActiveRecords[i]
+            if record and record.sucking and record.particle then
+                local particlePos
+                local ok = pcall(function()
+                    particlePos = record.particle:GetPos()
+                end)
 
-        render.SetMaterial(suctionWaveMat)
-
-        for strand = 1, 3 do
-            local previous
-            for segment = 0, 22 do
-                local t = segment / 22
-                local distance = Lerp(t, 150, 7)
-                local radius = Lerp(t, 34, 6)
-                local angle = now * 7.5 + t * math.pi * 4 + (strand - 1) * math.pi * 2 / 3
-                local point = pos
-                    + direction * distance
-                    + right * math.cos(angle) * radius
-                    + up * math.sin(angle) * radius
-
-                if previous then
-                    local width = Lerp(t, 1.0, 3.2)
-                    local alpha = math.floor((28 + t * 54) * fade)
-                    render.DrawBeam(previous, point, width, scroll + t * 2, scroll + t * 2 + 0.12, Color(190, 220, 242, alpha))
+                if ok and particlePos then
+                    local fade = math.Clamp(1 - (now - (record.suckStarted or now)) / 0.7, 0.35, 1)
+                    render.DrawSprite(particlePos, 12, 12, Color(255, 174, 82, math.floor(105 * fade)))
+                    render.DrawSprite(particlePos, 4.5, 4.5, Color(255, 235, 190, math.floor(215 * fade)))
                 end
-
-                previous = point
-            end
-        end
-
-        for ring = 1, 2 do
-            local center = pos + direction * (10 + ring * 17)
-            local radius = 5 + ring * 7 + math.sin(now * 10 + ring) * 2
-            local previous
-
-            for segment = 0, 20 do
-                local angle = segment / 20 * math.pi * 2 + now * (ring == 1 and 5 or -3.5)
-                local point = center
-                    + right * math.cos(angle) * radius
-                    + up * math.sin(angle) * radius
-
-                if previous then
-                    render.DrawBeam(previous, point, 1.7, scroll + segment / 20, scroll + segment / 20 + 0.08, Color(205, 230, 246, math.floor(42 * fade)))
-                end
-
-                previous = point
             end
         end
     end)
