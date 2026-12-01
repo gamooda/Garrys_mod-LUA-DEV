@@ -513,6 +513,10 @@ if CLIENT then
                 ["$nocull"] = "1"
             })
         end
+
+        if not scorchFadeMat or scorchFadeMat:IsError() then
+            scorchFadeMat = scorchDecalMat
+        end
     end
 
     local ActiveScorchMarks = {}
@@ -731,7 +735,6 @@ if CLIENT then
             end
         end
 
-        render.SetBlend(1)
     end)
 
     hook.Add("PreDrawTranslucentRenderables", "AshPistol_RenderParticles", function(bDrawingDepth, bDrawingSkybox)
