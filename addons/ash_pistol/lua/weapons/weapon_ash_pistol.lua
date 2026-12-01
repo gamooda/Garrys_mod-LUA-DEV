@@ -24,6 +24,7 @@ SWEP.WorldModel = "models/weapons/w_flamethr0wer.mdl"
 SWEP.ViewModelFOV = 75
 SWEP.ViewModelFlip = false
 SWEP.UseHands = false
+SWEP.ShowWorldModel = false
 SWEP.BobScale = 1.0
 SWEP.SwayScale = 1.0
 SWEP.DrawAmmo = true
@@ -474,10 +475,50 @@ end
 function SWEP:OnRemove()
     if CLIENT then
         self:StopFlameSound()
+        if IsValid(self.AshWorldModel) then
+            self.AshWorldModel:Remove()
+            self.AshWorldModel = nil
+        end
     end
 end
 
 if CLIENT then
+    function SWEP:DrawWorldModel()
+        if not IsValid(self.AshWorldModel) then
+            self.AshWorldModel = ClientsideModel(self.WorldModel, RENDERGROUP_OPAQUE)
+            if not IsValid(self.AshWorldModel) then
+                self.AshWorldModel = nil
+                return
+            end
+            self.AshWorldModel:SetNoDraw(true)
+        end
+
+        local owner = self:GetOwner()
+        if IsValid(owner) then
+            local boneId = owner:LookupBone("ValveBiped.Bip01_R_Hand")
+            if not boneId then return end
+
+            local matrix = owner:GetBoneMatrix(boneId)
+            if not matrix then return end
+
+            local pos, ang = LocalToWorld(
+                Vector(22, 0, 0),
+                Angle(180, 90, 0),
+                matrix:GetTranslation(),
+                matrix:GetAngles()
+            )
+
+            self.AshWorldModel:SetPos(pos)
+            self.AshWorldModel:SetAngles(ang)
+            self.AshWorldModel:SetupBones()
+        else
+            self.AshWorldModel:SetPos(self:GetPos())
+            self.AshWorldModel:SetAngles(self:GetAngles())
+        end
+
+        self.AshWorldModel:DrawModel()
+    end
+
     local ashMat = Material("particle/smokesprites_0001")
     local smokeMat = Material("particle/particle_smokegrenade")
     if smokeMat:IsError() then smokeMat = ashMat end
@@ -1933,17 +1974,17 @@ if CLIENT then
 
         local dlight = DynamicLight(ply:EntIndex() + 2048)
         if dlight then
-            dlight.pos = muzzlePos + aimVec * 45
+            dlight.pos = muzzlePos + aimVec * 36
             dlight.r = 255
             dlight.g = math.random(120, 160)
             dlight.b = 40
-            dlight.brightness = math.Rand(1.8, 2.6) * throttle
-            dlight.Decay = 1200
-            dlight.Size = math.Rand(180, 240)
+            dlight.brightness = math.Rand(1.2, 1.8) * throttle
+            dlight.Decay = 1000
+            dlight.Size = math.Rand(130, 175)
             dlight.DieTime = CurTime() + 0.08
         end
 
-        local hitPos = muzzlePos + aimVec * 260
+        local hitPos = muzzlePos + aimVec * 210
         for _, rag in ipairs(ents.FindByClass("class C_ClientRagdoll")) do
             if IsValid(rag) and not ActiveClientEffects[rag] then
                 local distToRay = util.DistanceToLine(muzzlePos, hitPos, rag:WorldSpaceCenter())
@@ -1956,17 +1997,17 @@ if CLIENT then
             end
         end
 
-        StreamAccum = StreamAccum + dt * 140 * throttle
-        if StreamAccum > 20 then StreamAccum = 20 end
+        StreamAccum = StreamAccum + dt * 78 * throttle
+        if StreamAccum > 12 then StreamAccum = 12 end
 
         local pCount = math.floor(StreamAccum)
         StreamAccum = StreamAccum - pCount
 
-        StreamAshAccum = StreamAshAccum + dt * 18 * throttle
+        StreamAshAccum = StreamAshAccum + dt * 10 * throttle
         local ashCount = math.floor(StreamAshAccum)
         StreamAshAccum = StreamAshAccum - ashCount
 
-        StreamSmokeAccum = StreamSmokeAccum + dt * 5 * throttle
+        StreamSmokeAccum = StreamSmokeAccum + dt * 3.5 * throttle
         local smokeCount = math.floor(StreamSmokeAccum)
         StreamSmokeAccum = StreamSmokeAccum - smokeCount
 
@@ -1975,11 +2016,11 @@ if CLIENT then
             local ashPos = muzzlePos + direction * math.Rand(22, 105) + VectorRand() * 3
             local ash = StreamEmitter:Add(ashMat, ashPos)
             if ash then
-                ash:SetVelocity(direction * math.Rand(105, 180) + ply:GetVelocity() * 0.18 + Vector(math.Rand(-12, 12), math.Rand(-12, 12), math.Rand(-18, 8)))
-                ash:SetDieTime(math.Rand(1.15, 2.0))
-                ash:SetStartAlpha(math.Rand(145, 205))
+                ash:SetVelocity(direction * math.Rand(82, 135) + ply:GetVelocity() * 0.12 + Vector(math.Rand(-8, 8), math.Rand(-8, 8), math.Rand(-12, 6)))
+                ash:SetDieTime(math.Rand(0.95, 1.6))
+                ash:SetStartAlpha(math.Rand(125, 180))
                 ash:SetEndAlpha(0)
-                ash:SetStartSize(math.Rand(1.5, 2.7))
+                ash:SetStartSize(math.Rand(1.2, 2.1))
                 ash:SetEndSize(math.Rand(0.5, 1.15))
                 ash:SetRoll(math.Rand(0, 360))
                 ash:SetRollDelta(math.Rand(-3, 3))
@@ -2016,14 +2057,14 @@ if CLIENT then
             local fMat = flameMats[math.random(1, #flameMats)]
             local p = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
             if p then
-                local spread = VectorRand() * 0.08
+                local spread = VectorRand() * 0.045
                 local dir = (aimVec + spread):GetNormalized()
-                p:SetVelocity(dir * math.Rand(520, 680) + ply:GetVelocity())
-                p:SetDieTime(math.Rand(0.28, 0.42))
-                p:SetStartAlpha(220)
+                p:SetVelocity(dir * math.Rand(380, 490) + ply:GetVelocity() * 0.75)
+                p:SetDieTime(math.Rand(0.26, 0.36))
+                p:SetStartAlpha(205)
                 p:SetEndAlpha(0)
-                p:SetStartSize(math.Rand(3.5, 6.5))
-                p:SetEndSize(math.Rand(18, 28))
+                p:SetStartSize(math.Rand(2.4, 4.2))
+                p:SetEndSize(math.Rand(11, 18))
                 p:SetRoll(math.Rand(0, 360))
                 p:SetRollDelta(math.Rand(-5, 5))
                 p:SetColor(255, math.random(130, 200), math.random(40, 90))
@@ -2033,15 +2074,15 @@ if CLIENT then
                 p:SetBounce(0.1)
             end
 
-            if math.random() > 0.58 then
-                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * math.Rand(8, 35))
+            if math.random() > 0.72 then
+                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * math.Rand(8, 28))
                 if ember then
-                    local dir = (aimVec + VectorRand() * 0.12):GetNormalized()
-                    ember:SetVelocity(dir * math.Rand(580, 760))
-                    ember:SetDieTime(math.Rand(0.3, 0.55))
-                    ember:SetStartAlpha(255)
+                    local dir = (aimVec + VectorRand() * 0.08):GetNormalized()
+                    ember:SetVelocity(dir * math.Rand(420, 550))
+                    ember:SetDieTime(math.Rand(0.24, 0.42))
+                    ember:SetStartAlpha(230)
                     ember:SetEndAlpha(0)
-                    ember:SetStartSize(math.Rand(1.5, 2.5))
+                    ember:SetStartSize(math.Rand(1.1, 1.8))
                     ember:SetEndSize(0)
                     ember:SetColor(255, math.random(100, 170), 30)
                     ember:SetGravity(Vector(0, 0, -40))
@@ -2126,18 +2167,18 @@ if CLIENT then
             local direction = StreamHazeData.direction
             local right = direction:Angle():Right()
             local up = direction:Angle():Up()
-            local waveLength = 190
+            local waveLength = 150
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * 12, 3, scroll, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * 82 + right * 5, 18, scroll + 1, Color(255, 255, 255, 108))
-                render.AddBeam(pos + direction * waveLength + right * 10, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 10, 2, scroll, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 66 + right * 4, 11, scroll + 1, Color(255, 255, 255, 72))
+                render.AddBeam(pos + direction * waveLength + right * 8, 2, scroll + 2, Color(255, 255, 255, 0))
             render.EndBeam()
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * 20 + up * 7, 2, scroll + 2, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * 70 - right * 7 + up * 5, 12, scroll + 3, Color(255, 255, 255, 76))
-                render.AddBeam(pos + direction * 160 - right * 12, 2, scroll + 4, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 18 + up * 5, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * 58 - right * 5 + up * 4, 7, scroll + 3, Color(255, 255, 255, 46))
+                render.AddBeam(pos + direction * 130 - right * 9, 2, scroll + 4, Color(255, 255, 255, 0))
             render.EndBeam()
         end
     end)
