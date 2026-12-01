@@ -1,0 +1,9 @@
+"Cable"
+{
+	"$basetexture"		"cable\egon_hose"
+	"$bumpmap"			"cable\egon_hose_norm"
+	"$vertexcolor"		1
+	"$nocull"			1
+	"$MinLight"			0.25
+	"$MaxLight"			1
+}

@@ -1,0 +1,25 @@
+"VertexLitGeneric"
+{
+	"$baseTexture" "models\world_models\1_fire_pack"
+	"$bumpmap" "models\world_models\1_fire_pack_nm"
+	"$envmap" "env_cubemap"
+	"$envmaptint" "[.2 .2 .2]"
+    	"$normalmapalphaenvmapmask" "1"
+
+ 	$phong 1	
+	$phongexponent 20	
+	$phongboost 2	
+	$phongtint "[1 1 1]"	
+	$halflambert 0	
+	$phongfresnelranges "[.4 .8 30]"
+
+	// Rim lighting parameters
+	"$rimlight" "1"				// To enable rim lighting (requires phong)
+	"$rimlightexponent" "80"             // Exponent for phong component of rim lighting
+	"$rimlightboost" ".4"	               // Boost for ambient cube component of rim lighting	
+
+	$detail detail\bm_rustymetal_detail_01	
+	$detailscale 6	
+	$detailblendfactor .7	
+	$detailblendmode 0
+}

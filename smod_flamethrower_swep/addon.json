@@ -1,0 +1,14 @@
+{
+  "title": "SMOD Flamethrower [SWEP]",
+  "type": "weapon",
+  "tags": [
+    "fun",
+    "roleplay",
+    "realism"
+  ],
+  "ignore": [
+    "*.lnk",
+    "*.tga",
+    "*.cache"
+  ]
+}
