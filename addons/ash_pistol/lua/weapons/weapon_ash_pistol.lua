@@ -1250,16 +1250,34 @@ if CLIENT then
         return tr.HitPos + Vector(0, 0, 0.7) + VectorRand() * 4
     end
 
-    local function SpawnFinalAshPile(points, fallbackPos, spread, isCharacter)
+    local function SpawnFinalAshPile(points, fallbackPos, spread, isCharacter, ent, samplePool, sampleMode)
         if points and #points > 0 then
-            local maxPoints = isCharacter and 12 or 18
-            local extraChance = isCharacter and 0.12 or 0.2
-            for idx = 1, math.min(#points, maxPoints) do
-                local pt = points[idx]
-                local pilePos = TraceToGround(pt) or pt
+            local selected = {}
+            local maxPoints = math.min(#points, isCharacter and 20 or 28)
+
+            for i = 1, maxPoints do
+                local index = math.random(1, #points)
+                while selected[index] do
+                    index = index % #points + 1
+                end
+                selected[index] = true
+
+                local pilePos = TraceToGround(points[index]) or points[index]
                 SpawnGroundPileParticle(pilePos, true)
-                if math.random() < extraChance then
-                    SpawnGroundPileParticle(pilePos + VectorRand() * 3, true)
+            end
+        elseif IsValid(ent) and samplePool and #samplePool > 0 then
+            local pileCount = math.Clamp(math.floor(spread * 0.42), 14, 26)
+
+            for i = 1, pileCount do
+                local surfacePos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
+                local pilePos = surfacePos and TraceToGround(surfacePos) or nil
+
+                if not pilePos then
+                    pilePos = TraceToGround(fallbackPos + VectorRand() * spread)
+                end
+
+                if pilePos then
+                    SpawnGroundPileParticle(pilePos, true)
                 end
             end
         else
@@ -1270,7 +1288,7 @@ if CLIENT then
             })
 
             local pilePos = groundTrace.Hit and (groundTrace.HitPos + Vector(0, 0, 1)) or fallbackPos
-            local pileCount = isCharacter and math.Clamp(math.floor(spread * 0.45), 8, 16) or math.Clamp(math.floor(spread * 0.65), 10, 22)
+            local pileCount = isCharacter and math.Clamp(math.floor(spread * 0.4), 8, 14) or math.Clamp(math.floor(spread * 0.5), 10, 18)
 
             for i = 1, pileCount do
                 local offset = Vector(math.Rand(-spread, spread), math.Rand(-spread, spread), 0)
@@ -1344,7 +1362,39 @@ if CLIENT then
         local sizeScale = math.Clamp(diag / 75, 0.14, 1.35)
         local area = 2 * (sizeVec.x * sizeVec.y + sizeVec.x * sizeVec.z + sizeVec.y * sizeVec.z)
         local areaScale = math.Clamp(area / 6500, 0.35, 3.8)
-        local baseRate = math.Clamp(450 * areaScale * 1.0 * degradeFactor, 250, 1500)
+        local initialSkeletonPoints = isCharacter and GetCachedSkeletonPoints(ent) or nil
+        local firePattern = {}
+        local patternCount = isCharacter and math.random(6, 9) or math.Clamp(math.floor(areaScale * 2.2) + 2, 4, 11)
+
+        for i = 1, patternCount do
+            local anchorPos
+
+            if initialSkeletonPoints and #initialSkeletonPoints > 0 then
+                anchorPos = initialSkeletonPoints[math.random(1, #initialSkeletonPoints)]
+            else
+                anchorPos = SamplePointOnEntity(ent, samplePool, sampleMode, nil)
+            end
+
+            if anchorPos then
+                firePattern[#firePattern + 1] = {
+                    localPos = ent:WorldToLocal(anchorPos),
+                    activation = math.Rand(0.02, 0.42),
+                    radius = math.Rand(2.5, math.Clamp(sizeScale * 10, 5, 15))
+                }
+            end
+        end
+
+        local fireStyle = {
+            anchorBias = math.Rand(0.52, 0.74),
+            flameScale = math.Rand(0.84, 1.18),
+            flameLife = math.Rand(0.88, 1.16),
+            flameDensity = math.Rand(0.9, 1.02),
+            greenShift = math.random(-18, 18),
+            blueShift = math.random(-10, 12)
+        }
+
+        local fireAshChance = isCharacter and math.Rand(0.12, 0.17) or math.Rand(0.28, 0.36)
+        local baseRate = math.Clamp(450 * areaScale * math.Rand(0.9, 1.1) * degradeFactor, 250, 1500)
 
         ent:EmitSound("ambient/fire/mtov_flame2.wav", math.Clamp(55 + sizeScale * 22, 55, 78), math.Clamp(145 - sizeScale * 30, 95, 145), math.Clamp(0.35 + sizeScale * 0.4, 0.35, 0.8))
 
@@ -1372,11 +1422,15 @@ if CLIENT then
             sizeScale = sizeScale,
             areaScale = areaScale,
             baseRate = baseRate,
+            firePattern = firePattern,
+            fireStyle = fireStyle,
+            fireAshChance = fireAshChance,
             dlightIndex = dlightIndex,
             lastMins = mins,
             lastMaxs = maxs,
             lastPos = ent:GetPos(),
-            lastSkeleton = nil,
+            lastCenter = ent:WorldSpaceCenter(),
+            lastSkeleton = initialSkeletonPoints,
             lastUpdate = RealTime(),
             lastGroundSpawnTime = RealTime(),
             nextSmokeSpawn = 0,
@@ -1408,8 +1462,8 @@ if CLIENT then
         local elapsed = CurTime() - state.startCurTime
         if elapsed >= state.duration then
             local ashPoints = state.lastSkeleton
-            SpawnFinalAshCloud(state.lastPos, state.sizeScale, state.isCharacter)
-            SpawnFinalAshPile(ashPoints, state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48), state.isCharacter)
+            SpawnFinalAshCloud(state.lastCenter or state.lastPos, state.sizeScale, state.isCharacter)
+            SpawnFinalAshPile(ashPoints, state.lastCenter or state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48), state.isCharacter, ent, state.samplePool, state.sampleMode)
             if state.isClientOnlyRagdoll and ent:EntIndex() <= 0 then
                 SafeRemoveEntity(ent)
             end
@@ -1422,6 +1476,7 @@ if CLIENT then
         if lod < 0.15 then lod = 0.15 end
 
         state.lastPos = ent:GetPos()
+        state.lastCenter = ent:WorldSpaceCenter()
         state.lastMins, state.lastMaxs = ent:OBBMins(), ent:OBBMaxs()
 
         if state.isClientOnlyRagdoll then
@@ -1529,12 +1584,13 @@ if CLIENT then
 
         if granted <= 0 then return end
 
-        local ashChance = state.isCharacter and 0.055 or 0.16
+        local fireStyle = state.fireStyle or {}
+        local ashChance = state.fireAshChance or (state.isCharacter and 0.14 or 0.3)
         if CurrentThrottle < 0.5 then
             ashChance = ashChance * 0.6
         end
 
-        local flameChance = 0.96 * fireIntensity
+        local flameChance = 0.96 * fireIntensity * (fireStyle.flameDensity or 1)
         local emberChance = progress < 0.82 and fireIntensity > 0.1 and 0.23 or 0
         local smokeSpawned = false
         local hotSpotSpawned = false
@@ -1550,8 +1606,36 @@ if CLIENT then
             EffectHotSpotFrameCount = 0
         end
 
+        local activeAnchors = {}
+        for i = 1, #(state.firePattern or {}) do
+            local anchor = state.firePattern[i]
+            if progress >= anchor.activation then
+                activeAnchors[#activeAnchors + 1] = anchor
+            end
+        end
+
         for i = 1, granted do
-            local spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
+            local spawnPos
+            local surfaceNormal
+
+            if #activeAnchors > 0 and math.random() < (fireStyle.anchorBias or 0.62) then
+                local anchor = activeAnchors[math.random(1, #activeAnchors)]
+                local anchorPos = ent:LocalToWorld(anchor.localPos)
+                local normal = anchorPos - ent:WorldSpaceCenter()
+
+                if normal:LengthSqr() < 0.001 then
+                    normal = Vector(0, 0, 1)
+                end
+
+                normal:Normalize()
+                local offset = VectorRand() * anchor.radius
+                offset = offset - normal * offset:Dot(normal)
+                spawnPos = anchorPos + normal * math.Rand(0.5, 2.5) + offset
+                surfaceNormal = normal
+            else
+                spawnPos, surfaceNormal = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
+            end
+
             local normalPush = surfaceNormal * math.Rand(12, 24)
             local surfaceFlow = Vector(0, 0, 1) - surfaceNormal * surfaceNormal.z
             if surfaceFlow:LengthSqr() < 0.01 then
@@ -1565,17 +1649,21 @@ if CLIENT then
                 local fMat = flameMats[math.random(1, #flameMats)]
                 local flame = state.emitter:Add(fMat, spawnPos)
                 if flame then
-                    local fScale = math.Clamp(state.sizeScale * (0.55 + 0.65 * fireIntensity), 0.45, 1.65)
+                    local fScale = math.Clamp(state.sizeScale * (0.55 + 0.65 * fireIntensity) * (fireStyle.flameScale or 1), 0.45, 1.8)
                     local vScale = math.Clamp(fScale, 0.2, 1.35)
                     flame:SetVelocity(surfaceFlow * math.Rand(8, 22) + Vector(0, 0, math.Rand(10, 24) * vScale) + normalPush)
-                    flame:SetDieTime(math.Rand(0.22, 0.4) * math.Clamp(0.65 + fScale * 0.3, 0.65, 1.2))
+                    flame:SetDieTime(math.Rand(0.22, 0.4) * math.Clamp(0.65 + fScale * 0.3, 0.65, 1.2) * (fireStyle.flameLife or 1))
                     flame:SetStartAlpha(math.Rand(195, 250) * fireIntensity)
                     flame:SetEndAlpha(0)
                     flame:SetStartSize(math.Rand(4.0, 7.5) * math.Clamp(fScale, 0.5, 1.5))
                     flame:SetEndSize(math.Rand(1.2, 3.0) * math.Clamp(fScale, 0.4, 1.3))
                     flame:SetRoll(math.Rand(0, 360))
                     flame:SetRollDelta(math.Rand(-3, 3))
-                    flame:SetColor(255, math.random(145, 225), math.random(55, 115))
+                    flame:SetColor(
+                        255,
+                        math.Clamp(math.random(145, 225) + (fireStyle.greenShift or 0), 105, 245),
+                        math.Clamp(math.random(55, 115) + (fireStyle.blueShift or 0), 20, 145)
+                    )
                     flame:SetGravity(Vector(0, 0, 24 * vScale))
                     flame:SetAirResistance(48)
                 end
