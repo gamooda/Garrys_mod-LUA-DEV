@@ -127,6 +127,7 @@ if SERVER then
     util.AddNetworkString("AshPistol_StopEffect")
     util.AddNetworkString("AshPistol_FootstepKick")
     util.AddNetworkString("AshPistol_FireStream")
+    util.AddNetworkString("AshPistol_ScorchDecal")
 
     hook.Add("PlayerFootstep", "AshPistol_ServerFootstep", function(ply, pos)
         if not IsValid(ply) or not ply:Alive() then return end
@@ -209,6 +210,8 @@ if SERVER then
         end
 
         target.IsAshDissolving = true
+        local originalColor = target:GetColor()
+        local originalRenderMode = target:GetRenderMode()
         local duration = ComputeBurnDuration(target)
         local startOffset = (initialProgress or 0) * duration
         local startTime = CurTime() - startOffset
@@ -245,14 +248,18 @@ if SERVER then
             local elapsed = CurTime() - startTime
             local progress = math.Clamp(elapsed / duration, 0, 1)
 
-            local charProgress = math.Clamp(progress / 0.4, 0, 1)
-            local charColor = Lerp(charProgress, 255, 16)
+            local charProgress = math.Clamp(progress / 0.88, 0, 1)
+            charProgress = charProgress * charProgress * (3 - 2 * charProgress)
 
-            local fadeProgress = math.Clamp((progress - 0.35) / 0.65, 0, 1)
-            local smoothFade = fadeProgress * fadeProgress
-            local alpha = Lerp(smoothFade, 255, 0)
+            local charR = Lerp(charProgress, originalColor.r, math.min(originalColor.r, 62))
+            local charG = Lerp(charProgress, originalColor.g, math.min(originalColor.g, 48))
+            local charB = Lerp(charProgress, originalColor.b, math.min(originalColor.b, 38))
 
-            target:SetColor(Color(charColor, charColor * 0.9, charColor * 0.85, alpha))
+            local fadeProgress = math.Clamp((progress - 0.82) / 0.18, 0, 1)
+            fadeProgress = fadeProgress * fadeProgress * (3 - 2 * fadeProgress)
+            local alpha = Lerp(fadeProgress, originalColor.a, 0)
+
+            target:SetColor(Color(charR, charG, charB, alpha))
 
             if progress >= 0.82 and not collisionDisabled then
                 collisionDisabled = true
@@ -280,8 +287,8 @@ if SERVER then
                 ActiveBurnTimers[target] = nil
                 if IsValid(target) then
                     if target:IsPlayer() then
-                        target:SetColor(Color(255, 255, 255, 255))
-                        target:SetRenderMode(RENDERMODE_NORMAL)
+                        target:SetColor(originalColor)
+                        target:SetRenderMode(originalRenderMode)
                         target.IsAshDissolving = false
                     else
                         target:Remove()
@@ -401,20 +408,19 @@ function SWEP:PrimaryAttack()
             if (self.NextAshDecal or 0) <= now then
                 self.NextAshDecal = now + 0.14
 
-                local normal = tr.HitNormal
-                local tangent = normal:Cross(Vector(0, 0, 1))
-                if tangent:LengthSqr() < 0.01 then
-                    tangent = normal:Cross(Vector(0, 1, 0))
-                end
-                tangent:Normalize()
+                local hitEntity = tr.Entity
+                if not (IsValid(hitEntity) and (hitEntity:IsPlayer() or hitEntity:IsNPC())) then
+                    if not IsValid(hitEntity) then
+                        hitEntity = game.GetWorld()
+                    end
 
-                local bitangent = normal:Cross(tangent):GetNormalized()
-                local spread = tangent * math.Rand(-10, 10) + bitangent * math.Rand(-10, 10)
-                local decalPos = hitPos + spread
-                local decalName = math.random() < 0.78 and "Scorch" or "FadingScorch"
-
-                if not (IsValid(tr.Entity) and (tr.Entity:IsPlayer() or tr.Entity:IsNPC())) then
-                    util.Decal(decalName, decalPos + normal * 8, decalPos - normal * 8, owner)
+                    net.Start("AshPistol_ScorchDecal")
+                    net.WriteEntity(hitEntity)
+                    net.WriteVector(hitPos + tr.HitNormal * 0.15)
+                    net.WriteVector(tr.HitNormal)
+                    net.WriteFloat(math.Rand(1.9, 2.8))
+                    net.WriteFloat(math.Rand(1.9, 2.8))
+                    net.SendPVS(hitPos)
                 end
             end
         end
@@ -490,6 +496,8 @@ function SWEP:OnRemove()
 end
 
 if CLIENT then
+    local scorchDecalPath = util.DecalMaterial("Scorch")
+    local scorchDecalMat = scorchDecalPath and Material(scorchDecalPath)
     local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
     local fireGlowMat = Material("effects/fire_cloud1")
@@ -1528,6 +1536,26 @@ if CLIENT then
             end
         end
     end
+
+    net.Receive("AshPistol_ScorchDecal", function()
+        local ent = net.ReadEntity()
+        local pos = net.ReadVector()
+        local normal = net.ReadVector()
+        local width = net.ReadFloat()
+        local height = net.ReadFloat()
+
+        if not IsValid(ent) or not scorchDecalMat or scorchDecalMat:IsError() then return end
+
+        util.DecalEx(
+            scorchDecalMat,
+            ent,
+            pos,
+            normal,
+            Color(255, 255, 255, 255),
+            width,
+            height
+        )
+    end)
 
     net.Receive("AshPistol_FootstepKick", function()
         local pos = net.ReadVector()
