@@ -1561,7 +1561,7 @@ if CLIENT then
         local width = net.ReadFloat()
         local height = net.ReadFloat()
 
-        if not IsValid(ent) or not scorchDecalMat or scorchDecalMat:IsError() then return end
+        if (not IsValid(ent) and ent ~= game.GetWorld()) or not scorchDecalMat or scorchDecalMat:IsError() then return end
 
         util.DecalEx(
             scorchDecalMat,
