@@ -515,9 +515,7 @@ if CLIENT then
         return wep.AshVisualHeat
     end
 
-    local AshFuelDisplayFrame = -1
-
-    local function DrawAshFuelDisplay(wep, muzzlePos, aimVec, viewModelContext)
+    local function DrawAshFuelDisplay(wep, muzzlePos, aimVec)
         if not muzzlePos or not aimVec then return end
 
         local ammo = math.max(wep:Clip1(), 0)
@@ -528,59 +526,42 @@ if CLIENT then
         local pulse = 0.5 + math.sin(CurTime() * 9) * 0.5
         local accent = low and Color(255, 42, 24, 150 + pulse * 105) or Color(255, 132, 48, 245)
         local numberColor = low and Color(255, 70 + pulse * 80, 45) or Color(255, 220, 175)
-        local right = aimVec:Angle():Right()
-        local up = aimVec:Angle():Up()
-        local anchorPos = muzzlePos - aimVec * 34 + right * 8 + up * 4
-        local screen = anchorPos:ToScreen()
+        local aimAng = aimVec:Angle()
+        local right = aimAng:Right()
+        local up = aimAng:Up()
+        local panelPos = muzzlePos - aimVec * 38 + right * 11 + up * 5
+        local viewAng = EyeAngles()
+        local screenRight = viewAng:Right()
+        local screenUp = viewAng:Up()
+        local panelAng = screenRight:AngleEx(screenRight:Cross(-screenUp))
 
-        local panelX
-        local panelY
-        if screen.visible then
-            panelX = screen.x + 38
-            panelY = screen.y + 30
-        else
-            panelX = ScrW() * 0.76
-            panelY = ScrH() * 0.72
-        end
+        cam.Start3D2D(panelPos, panelAng, 0.04)
+            draw.RoundedBox(4, -64, -23, 128, 46, Color(5, 8, 11, 248))
+            surface.SetDrawColor(118, 70, 39, 255)
+            surface.DrawOutlinedRect(-64, -23, 128, 46, 1)
+            surface.SetDrawColor(accent)
+            surface.DrawRect(-60, -19, 4, 38)
+            draw.SimpleText("ASH // FUEL", "DermaDefaultBold", -51, -11, Color(205, 177, 150), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(string.format("%03d / %03d", ammo, maxAmmo), "DermaDefaultBold", 55, -11, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
 
-        panelX = math.Clamp(panelX, 72, ScrW() - 72)
-        panelY = math.Clamp(panelY, 28, ScrH() - 28)
-
-        if viewModelContext then
-            cam.Start2D()
-        end
-
-        surface.SetDrawColor(255, 112, 42, 150)
-        surface.DrawLine(screen.visible and screen.x or panelX - 58, screen.visible and screen.y or panelY - 20, panelX - 55, panelY - 13)
-        draw.RoundedBox(5, panelX - 64, panelY - 23, 128, 46, Color(5, 8, 11, 248))
-        surface.SetDrawColor(118, 70, 39, 255)
-        surface.DrawOutlinedRect(panelX - 64, panelY - 23, 128, 46, 1)
-        surface.SetDrawColor(accent)
-        surface.DrawRect(panelX - 60, panelY - 19, 4, 38)
-        draw.SimpleText("ASH // FUEL", "DermaDefaultBold", panelX - 51, panelY - 11, Color(205, 177, 150), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(string.format("%03d / %03d", ammo, maxAmmo), "DermaDefaultBold", panelX + 55, panelY - 11, numberColor, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-
-        for i = 1, 10 do
-            local filled = i <= math.ceil(fraction * 10)
-            local color
-            if filled then
-                color = low and Color(255, 45, 25, 225) or Color(255, 126, 42, 245)
-            else
-                color = Color(35, 42, 47, 245)
+            for i = 1, 10 do
+                local filled = i <= math.ceil(fraction * 10)
+                local color
+                if filled then
+                    color = low and Color(255, 45, 25, 225) or Color(255, 126, 42, 245)
+                else
+                    color = Color(35, 42, 47, 245)
+                end
+                surface.SetDrawColor(color)
+                surface.DrawRect(-51 + (i - 1) * 10, 5, 8, 5)
             end
-            surface.SetDrawColor(color)
-            surface.DrawRect(panelX - 51 + (i - 1) * 10, panelY + 5, 8, 5)
-        end
 
-        local status = heat > 0.3 and "NOZZLE HOT" or (low and "LOW FUEL" or "SYSTEM READY")
-        local statusColor = heat > 0.3 and Color(255, 90, 35) or (low and numberColor or Color(145, 155, 155))
-        draw.SimpleText(status, "DermaDefault", panelX - 50, panelY + 16, statusColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            local status = heat > 0.3 and "NOZZLE HOT" or (low and "LOW FUEL" or "SYSTEM READY")
+            local statusColor = heat > 0.3 and Color(255, 90, 35) or (low and numberColor or Color(145, 155, 155))
+            draw.SimpleText(status, "DermaDefault", -50, 16, statusColor, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        cam.End3D2D()
 
-        if viewModelContext then
-            cam.End2D()
-        end
-
-        if heat > 0.015 and viewModelContext then
+        if heat > 0.015 then
             local outer = 3 + heat * 8
             local inner = 1.5 + heat * 4
             local alpha = math.floor(heat * 210)
@@ -589,7 +570,7 @@ if CLIENT then
             render.DrawSprite(muzzlePos + aimVec * 2.2, inner * 2, inner * 2, Color(255, 155, 62, math.floor(alpha * 0.9)))
         end
 
-        AshFuelDisplayFrame = FrameNumber()
+
     end
 
     function SWEP:DrawWorldModel()
@@ -627,14 +608,19 @@ if CLIENT then
 
         self.AshWorldModel:DrawModel()
 
-
+        if IsValid(owner) and owner ~= LocalPlayer() and GetAshMuzzlePosition then
+            local muzzlePos = GetAshMuzzlePosition(owner)
+            if muzzlePos then
+                DrawAshFuelDisplay(self, muzzlePos, owner:GetAimVector())
+            end
+        end
     end
 
     function SWEP:ViewModelDrawn(vm)
         local owner = self:GetOwner()
         if not IsValid(owner) or owner ~= LocalPlayer() then return end
         if not GetAshMuzzlePosition then return end
-        DrawAshFuelDisplay(self, GetAshMuzzlePosition(owner, vm), owner:GetAimVector(), true)
+        DrawAshFuelDisplay(self, GetAshMuzzlePosition(owner, vm), owner:GetAimVector())
     end
 
     local ashMat = Material("particle/smokesprites_0001")
@@ -2033,18 +2019,7 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
-    hook.Add("HUDPaint", "AshPistol_FuelDisplayFallback", function()
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() then return end
 
-        local wep = ply:GetActiveWeapon()
-        if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then return end
-        if AshFuelDisplayFrame == FrameNumber() then return end
-
-        local muzzlePos = GetAshMuzzlePosition(ply, ply:GetViewModel())
-        if not muzzlePos then return end
-        DrawAshFuelDisplay(wep, muzzlePos, ply:GetAimVector(), false)
-    end)
 
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
