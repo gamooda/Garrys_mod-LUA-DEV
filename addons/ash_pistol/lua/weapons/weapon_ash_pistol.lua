@@ -500,6 +500,22 @@ end
 if CLIENT then
     local scorchDecalPath = util.DecalMaterial("Scorch")
     local scorchDecalMat = scorchDecalPath and Material(scorchDecalPath)
+    local scorchFadeMat
+
+    if scorchDecalMat and not scorchDecalMat:IsError() then
+        local scorchTexture = scorchDecalMat:GetTexture("$basetexture")
+        if scorchTexture and not scorchTexture:IsErrorTexture() then
+            scorchFadeMat = CreateMaterial("ashpistol_scorch_fade", "UnlitGeneric", {
+                ["$basetexture"] = scorchTexture:GetName(),
+                ["$translucent"] = "1",
+                ["$vertexalpha"] = "1",
+                ["$vertexcolor"] = "1",
+                ["$nocull"] = "1"
+            })
+        end
+    end
+
+    local ActiveScorchMarks = {}
     local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
     local fireGlowMat = Material("effects/fire_cloud1")
@@ -655,6 +671,68 @@ if CLIENT then
         end
         return 0
     end
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FadingScorchDecals", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or not scorchFadeMat or scorchFadeMat:IsError() then return end
+
+        local now = CurTime()
+        local fadeInDuration = 0.28
+        local holdDuration = 4.2
+        local fadeOutDuration = 2.8
+        local totalDuration = fadeInDuration + holdDuration + fadeOutDuration
+
+        render.SetMaterial(scorchFadeMat)
+
+        for i = #ActiveScorchMarks, 1, -1 do
+            local mark = ActiveScorchMarks[i]
+            local elapsed = now - mark.startTime
+
+            if elapsed >= totalDuration or (mark.ent ~= game.GetWorld() and not IsValid(mark.ent)) then
+                table.remove(ActiveScorchMarks, i)
+            else
+                local alpha
+
+                if elapsed < fadeInDuration then
+                    local t = math.Clamp(elapsed / fadeInDuration, 0, 1)
+                    t = t * t * (3 - 2 * t)
+                    alpha = 185 * t
+                elseif elapsed < fadeInDuration + holdDuration then
+                    alpha = 185
+                else
+                    local t = math.Clamp((elapsed - fadeInDuration - holdDuration) / fadeOutDuration, 0, 1)
+                    t = t * t * (3 - 2 * t)
+                    alpha = 185 * (1 - t)
+                end
+
+                local pos
+                local normal
+
+                if mark.ent == game.GetWorld() then
+                    pos = mark.pos
+                    normal = mark.normal
+                else
+                    pos = mark.ent:LocalToWorld(mark.localPos)
+                    normal = mark.ent:LocalToWorld(mark.localPos + mark.localNormal) - pos
+                    if normal:LengthSqr() > 0.001 then
+                        normal:Normalize()
+                    else
+                        normal = mark.normal
+                    end
+                end
+
+                render.DrawQuadEasy(
+                    pos + normal * 0.22,
+                    normal,
+                    mark.width,
+                    mark.height,
+                    Color(255, 255, 255, math.floor(alpha)),
+                    mark.rotation
+                )
+            end
+        end
+
+        render.SetBlend(1)
+    end)
 
     hook.Add("PreDrawTranslucentRenderables", "AshPistol_RenderParticles", function(bDrawingDepth, bDrawingSkybox)
         if bDrawingDepth or bDrawingSkybox then return end
@@ -1650,20 +1728,36 @@ if CLIENT then
         local ent = net.ReadEntity()
         local pos = net.ReadVector()
         local normal = net.ReadVector()
-        local width = net.ReadFloat()
-        local height = net.ReadFloat()
+        local scale = net.ReadFloat()
 
-        if (not IsValid(ent) and ent ~= game.GetWorld()) or not scorchDecalMat or scorchDecalMat:IsError() then return end
+        if (not IsValid(ent) and ent ~= game.GetWorld()) or not scorchFadeMat or scorchFadeMat:IsError() then return end
+        if #ActiveScorchMarks >= 160 then
+            table.remove(ActiveScorchMarks, 1)
+        end
 
-        util.DecalEx(
-            scorchDecalMat,
-            ent,
-            pos,
-            normal,
-            Color(255, 255, 255, 255),
-            width,
-            height
-        )
+        normal:Normalize()
+
+        local mark = {
+            ent = ent,
+            pos = pos,
+            normal = normal,
+            startTime = CurTime(),
+            width = 30 * scale,
+            height = 30 * scale,
+            rotation = math.Rand(0, 360)
+        }
+
+        if ent ~= game.GetWorld() then
+            mark.localPos = ent:WorldToLocal(pos)
+            mark.localNormal = ent:WorldToLocal(pos + normal) - mark.localPos
+            if mark.localNormal:LengthSqr() > 0.001 then
+                mark.localNormal:Normalize()
+            else
+                mark.localNormal = Vector(0, 0, 1)
+            end
+        end
+
+        ActiveScorchMarks[#ActiveScorchMarks + 1] = mark
     end)
 
     net.Receive("AshPistol_FootstepKick", function()
