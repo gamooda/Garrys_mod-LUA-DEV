@@ -1192,8 +1192,8 @@ if CLIENT then
 
         scale = math.Clamp(scale or 1, 0.45, 1.4)
         local center = pos + Vector(0, 0, 8)
-        local smokeCount = isCharacter and 8 or 22
-        local ashCount = isCharacter and 14 or 38
+        local smokeCount = isCharacter and 8 or 10
+        local ashCount = isCharacter and 14 or 18
 
         for i = 1, smokeCount do
             if GetEmitterCount() >= 5900 then break end
@@ -1252,8 +1252,8 @@ if CLIENT then
 
     local function SpawnFinalAshPile(points, fallbackPos, spread, isCharacter)
         if points and #points > 0 then
-            local maxPoints = isCharacter and 12 or 40
-            local extraChance = isCharacter and 0.12 or 0.5
+            local maxPoints = isCharacter and 12 or 18
+            local extraChance = isCharacter and 0.12 or 0.2
             for idx = 1, math.min(#points, maxPoints) do
                 local pt = points[idx]
                 local pilePos = TraceToGround(pt) or pt
@@ -1270,7 +1270,7 @@ if CLIENT then
             })
 
             local pilePos = groundTrace.Hit and (groundTrace.HitPos + Vector(0, 0, 1)) or fallbackPos
-            local pileCount = isCharacter and math.Clamp(math.floor(spread * 0.45), 8, 16) or math.Clamp(math.floor(spread * 1.5), 20, 60)
+            local pileCount = isCharacter and math.Clamp(math.floor(spread * 0.45), 8, 16) or math.Clamp(math.floor(spread * 0.65), 10, 22)
 
             for i = 1, pileCount do
                 local offset = Vector(math.Rand(-spread, spread), math.Rand(-spread, spread), 0)
@@ -1445,7 +1445,7 @@ if CLIENT then
 
         local fireIntensity = math.Clamp(1 - math.max(0, (progress - 0.3) / 0.7), 0, 1)
 
-        local groundInterval = (state.isCharacter and 0.48 or 0.25) / math.max(0.4, throttle * 1.0)
+        local groundInterval = (state.isCharacter and 0.48 or 0.55) / math.max(0.4, throttle * 1.0)
         if nowRT - state.lastGroundSpawnTime >= groundInterval then
             state.lastGroundSpawnTime = nowRT
 
@@ -1454,7 +1454,7 @@ if CLIENT then
                 GroundSpawnFrameCount = 0
             end
 
-            local pileCount = state.isCharacter and math.random(1, 2) or math.floor(2 + math.random() * 3)
+            local pileCount = math.random(1, 2)
             for gi = 1, pileCount do
                 if GroundSpawnFrameCount >= 4 then break end
                 local samplePos = SamplePointOnEntity(ent, state.samplePool, state.sampleMode, skeletonPoints)
@@ -1529,7 +1529,7 @@ if CLIENT then
 
         if granted <= 0 then return end
 
-        local ashChance = state.isCharacter and 0.055 or 0.52
+        local ashChance = state.isCharacter and 0.055 or 0.16
         if CurrentThrottle < 0.5 then
             ashChance = ashChance * 0.6
         end
@@ -1641,7 +1641,7 @@ if CLIENT then
             end
 
             if math.random() < ashChance then
-                local isFallingAsh = math.random() > (state.isCharacter and 0.75 or 0.4)
+                local isFallingAsh = math.random() > (state.isCharacter and 0.75 or 0.65)
                 if isFallingAsh then
                     SpawnFallingAsh(spawnPos, state.sizeScale)
                 else
