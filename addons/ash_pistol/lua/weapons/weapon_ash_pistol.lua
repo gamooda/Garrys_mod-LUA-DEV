@@ -1512,7 +1512,6 @@ if CLIENT then
 
         local elapsed = CurTime() - state.startCurTime
         if elapsed >= state.duration then
-            local ashPoints = state.lastSkeleton
             SpawnFinalAshCloud(state.lastCenter or state.lastPos, state.sizeScale, state.isCharacter)
             SpawnFinalAshPile(state.finalAshSamples, state.lastCenter or state.lastPos, math.Clamp((state.lastMaxs - state.lastMins):Length2D() * 0.35, 6, 48), state.isCharacter, ent, state.areaScale, state.sizeScale)
             if state.isClientOnlyRagdoll and ent:EntIndex() <= 0 then
@@ -1695,9 +1694,12 @@ if CLIENT then
                 if contourPos then
                     state.finalAshSamplesSeen = state.finalAshSamplesSeen + 1
                     local sample = {
-                        worldPos = Vector(contourPos.x, contourPos.y, contourPos.z),
-                        localPos = ent:WorldToLocal(contourPos)
+                        worldPos = Vector(contourPos.x, contourPos.y, contourPos.z)
                     }
+
+                    if not state.isCharacter then
+                        sample.localPos = ent:WorldToLocal(contourPos)
+                    end
 
                     if #state.finalAshSamples < 12 then
                         state.finalAshSamples[#state.finalAshSamples + 1] = sample
