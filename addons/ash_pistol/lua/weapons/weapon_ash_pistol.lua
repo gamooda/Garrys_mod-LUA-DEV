@@ -395,6 +395,30 @@ function SWEP:PrimaryAttack()
         })
 
         local hitPos = tr.HitPos
+
+        if tr.Hit and not tr.HitSky and tr.HitNormal:LengthSqr() > 0.5 then
+            local now = CurTime()
+            if (self.NextAshDecal or 0) <= now then
+                self.NextAshDecal = now + 0.14
+
+                local normal = tr.HitNormal
+                local tangent = normal:Cross(Vector(0, 0, 1))
+                if tangent:LengthSqr() < 0.01 then
+                    tangent = normal:Cross(Vector(0, 1, 0))
+                end
+                tangent:Normalize()
+
+                local bitangent = normal:Cross(tangent):GetNormalized()
+                local spread = tangent * math.Rand(-10, 10) + bitangent * math.Rand(-10, 10)
+                local decalPos = hitPos + spread
+                local decalName = math.random() < 0.78 and "Scorch" or "FadingScorch"
+
+                if not (IsValid(tr.Entity) and (tr.Entity:IsPlayer() or tr.Entity:IsNPC())) then
+                    util.Decal(decalName, decalPos + normal * 8, decalPos - normal * 8, owner)
+                end
+            end
+        end
+
         local targets = ents.FindInSphere(hitPos, 55)
 
         if IsValid(tr.Entity) and tr.Entity ~= owner then
