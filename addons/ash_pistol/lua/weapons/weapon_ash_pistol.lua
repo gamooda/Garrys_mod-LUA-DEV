@@ -498,8 +498,36 @@ function SWEP:OnRemove()
 end
 
 if CLIENT then
-    local scorchDecalPath = util.DecalMaterial("FadingScorch") or util.DecalMaterial("Scorch")
-    local scorchFadeMat = scorchDecalPath and Material(scorchDecalPath)
+    local scorchFadeMats = {}
+
+    for i = 1, 2 do
+        local textureMat = Material("decals/scorch" .. i)
+        local texture = not textureMat:IsError() and textureMat:GetTexture("$basetexture") or nil
+
+        if texture and not texture:IsErrorTexture() then
+            local fadeMat = CreateMaterial("ashpistol_scorch_modulate_" .. i, "DecalModulate", {
+                ["$basetexture"] = texture:GetName(),
+                ["$translucent"] = "1",
+                ["$decal"] = "1",
+                ["$decalscale"] = "0.25",
+                ["$alpha"] = "1"
+            })
+
+            if fadeMat and not fadeMat:IsError() then
+                table.insert(scorchFadeMats, fadeMat)
+            end
+        elseif not textureMat:IsError() then
+            table.insert(scorchFadeMats, textureMat)
+        end
+    end
+
+    if #scorchFadeMats == 0 then
+        local fallback = Material("decals/scorch1")
+        if not fallback:IsError() then
+            scorchFadeMats[1] = fallback
+        end
+    end
+
     local ActiveScorchMarks = {}
     local ashMat = Material("particle/smokesprites_0001")
     local emberMat = Material("sprites/light_glow02_add")
@@ -658,15 +686,13 @@ if CLIENT then
     end
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_FadingScorchDecals", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox or not scorchFadeMat or scorchFadeMat:IsError() then return end
+        if bDrawingDepth or bDrawingSkybox or #scorchFadeMats == 0 then return end
 
         local now = CurTime()
         local fadeInDuration = 0.28
         local holdDuration = 4.2
         local fadeOutDuration = 2.8
         local totalDuration = fadeInDuration + holdDuration + fadeOutDuration
-
-        render.SetMaterial(scorchFadeMat)
 
         for i = #ActiveScorchMarks, 1, -1 do
             local mark = ActiveScorchMarks[i]
@@ -705,14 +731,19 @@ if CLIENT then
                     end
                 end
 
-                render.DrawQuadEasy(
-                    pos + normal * 0.22,
-                    normal,
-                    mark.width,
-                    mark.height,
-                    Color(255, 255, 255, math.floor(alpha)),
-                    mark.rotation
-                )
+                local decalMat = mark.material
+                if decalMat and not decalMat:IsError() then
+                    decalMat:SetFloat("$alpha", math.Clamp(alpha / 255, 0, 1))
+                    render.SetMaterial(decalMat)
+                    render.DrawQuadEasy(
+                        pos + normal * 0.22,
+                        normal,
+                        mark.width,
+                        mark.height,
+                        Color(255, 255, 255, 255),
+                        mark.rotation
+                    )
+                end
             end
         end
 
@@ -1714,7 +1745,7 @@ if CLIENT then
         local normal = net.ReadVector()
         local scale = net.ReadFloat()
 
-        if (not IsValid(ent) and ent ~= game.GetWorld()) or not scorchFadeMat or scorchFadeMat:IsError() then return end
+        if (not IsValid(ent) and ent ~= game.GetWorld()) or #scorchFadeMats == 0 then return end
         if #ActiveScorchMarks >= 160 then
             table.remove(ActiveScorchMarks, 1)
         end
@@ -1726,6 +1757,7 @@ if CLIENT then
             pos = pos,
             normal = normal,
             startTime = CurTime(),
+            material = scorchFadeMats[math.random(1, #scorchFadeMats)],
             width = 30 * scale,
             height = 30 * scale,
             rotation = math.Rand(0, 360)
