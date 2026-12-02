@@ -467,11 +467,17 @@ function SWEP:PrimaryAttack()
         })
 
         local hitPos = tr.HitPos
+        local visualTrace = util.TraceLine({
+            start = shootPos,
+            endpos = shootPos + aimVec * maxRange,
+            filter = owner,
+            mask = MASK_SHOT
+        })
         local streamLength = maxRange
-        if tr.StartSolid or tr.AllSolid then
+        if visualTrace.StartSolid or visualTrace.AllSolid then
             streamLength = 0
-        elseif tr.Hit then
-            streamLength = math.Clamp(shootPos:Distance(hitPos) - 12, 0, maxRange)
+        elseif visualTrace.Hit then
+            streamLength = math.Clamp(shootPos:Distance(visualTrace.HitPos) - 2, 0, maxRange)
         end
 
         if owner:IsPlayer() then
@@ -2558,6 +2564,7 @@ if CLIENT then
     local StreamImpactLast = 0
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
+    local SuctionWindReach = 0
 
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
@@ -2641,23 +2648,39 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
+    local function GetClearMuzzlePosition(ply, weapon, muzzlePos)
+        local eyePos = ply:EyePos()
+        local offset = muzzlePos - eyePos
+        if offset:LengthSqr() <= 4 then return muzzlePos end
+
+        local trace = util.TraceLine({
+            start = eyePos,
+            endpos = muzzlePos,
+            filter = {ply, weapon},
+            mask = MASK_SOLID
+        })
+
+        if trace.Hit and not trace.StartSolid then
+            return trace.HitPos - offset:GetNormalized() * 3
+        end
+
+        return muzzlePos
+    end
+
     local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask, safetyMargin)
         maxLength = math.max(tonumber(maxLength) or 0, 0)
         if maxLength <= 0 then return 0 end
 
-        extent = extent or 2
-        local trace = util.TraceHull({
+        local trace = util.TraceLine({
             start = startPos,
             endpos = startPos + direction * maxLength,
-            mins = Vector(-extent, -extent, -extent),
-            maxs = Vector(extent, extent, extent),
             filter = {ply, weapon},
             mask = mask or MASK_SHOT
         })
 
         if trace.StartSolid or trace.AllSolid then return 0 end
         if trace.Hit then
-            return math.Clamp(startPos:Distance(trace.HitPos) - math.max(extent, safetyMargin or extent), 0, maxLength)
+            return math.Clamp(startPos:Distance(trace.HitPos) - math.max(0, safetyMargin or 1.5), 0, maxLength)
         end
 
         return maxLength
@@ -2668,6 +2691,7 @@ if CLIENT then
         if not IsValid(ply) or not ply:Alive() then
             SuctionWindData = nil
             SuctionWindIntensity = 0
+            SuctionWindReach = 0
             ResetSuction()
             return
         end
@@ -2680,6 +2704,7 @@ if CLIENT then
             StreamHazeData = nil
             SuctionWindData = nil
             SuctionWindIntensity = 0
+            SuctionWindReach = 0
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             ResetSuction()
@@ -2701,7 +2726,7 @@ if CLIENT then
         local isSuctionHeld = ply:KeyDown(IN_ATTACK2) and inputMode == "suction"
         local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
 
-        local muzzlePos = GetMuzzlePosition(ply)
+        local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply))
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
         local fireLength = 0
         if isFiring then
@@ -2711,9 +2736,9 @@ if CLIENT then
                 math.min(StreamServerRange, 210),
                 ply,
                 wep,
-                3,
+                0,
                 MASK_SHOT,
-                12
+                1.5
             )
         end
 
@@ -2725,27 +2750,35 @@ if CLIENT then
                 105,
                 ply,
                 wep,
-                4,
+                0,
                 MASK_SOLID,
-                16
+                1.5
             )
         end
 
-        local windTarget = isSucking and suctionLength > 2 and 1 or 0
-        local windRate = windTarget > SuctionWindIntensity and 2.8 or 4.2
+        local windTarget = isSucking and suctionLength > 0.5 and 1 or 0
+        local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
+        if isSuctionHeld then
+            SuctionWindReach = math.min(SuctionWindReach, suctionLength)
+        end
+
         if windTarget > 0 then
+            SuctionWindReach = math.Approach(SuctionWindReach, suctionLength, dt * 185)
+        else
+            SuctionWindReach = math.Approach(SuctionWindReach, 0, dt * 340)
+        end
+
+        local windLength = math.Clamp(SuctionWindReach, 0, 105)
+        if windLength > 0.5 or SuctionWindIntensity > 0.01 then
             SuctionWindData = {
                 pos = muzzlePos,
                 direction = aimVec,
-                length = suctionLength,
+                length = windLength,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
-        elseif SuctionWindData and SuctionWindIntensity > 0.01 then
-            SuctionWindData.intensity = SuctionWindIntensity
-            SuctionWindData.untilTime = nowRT + 0.16
         else
             SuctionWindData = nil
         end
@@ -3014,7 +3047,7 @@ if CLIENT then
         if not pos or not direction or direction:LengthSqr() < 0.1 then return end
 
         local length = math.Clamp(data.length or 0, 0, 105)
-        if length <= 2 then return end
+        if length <= 0.5 then return end
 
         local angle = direction:Angle()
         local right = angle:Right()
@@ -3023,28 +3056,28 @@ if CLIENT then
         intensity = intensity * intensity * (3 - 2 * intensity)
         local fade = math.Clamp((data.untilTime - now) / 0.16, 0, 1) * intensity
         if fade <= 0.005 then return end
-        local scroll = (now * -1.7) % 1000
+        local scroll = (now * -2.4) % 1000
 
         render.SetMaterial(suctionWindMat)
 
         for strand = 1, 5 do
-            local phase = now * 2.45 + strand * math.pi * 0.4
+            local phase = now * 2.6 + strand * math.pi * 0.4
             render.StartBeam(9)
 
             for step = 0, 8 do
                 local t = step / 8
-                local distance = 2 + t * math.max(0, math.min(length, 92) - 2)
+                local distance = t * math.min(length, 92)
                 local angleOffset = phase + t * 5.8
-                local pulse = 0.82 + math.sin(now * 5.2 + t * 8 + strand) * 0.18
-                local radius = (1.8 + t * 12.5) * pulse
+                local pulse = 0.84 + math.sin(now * 5.2 + t * 8 + strand) * 0.16
+                local radius = (0.8 + t * 11.5) * pulse
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local turbulence = right * math.sin(now * 3.1 + t * 11 + strand * 2) * (t * 2.2)
                     + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
                 local point = pos + direction * distance + radial * radius + turbulence
-                local width = (1.1 + math.sin(t * math.pi) * 5.2) * (1 - t * 0.16)
-                local alpha = math.floor((16 + math.sin(t * math.pi) * 64) * fade)
-                local tint = Color(205, 224, 238, alpha)
-                render.AddBeam(point, width, scroll + t * 2.1 + strand * 0.13, tint)
+                local shape = math.sin(t * math.pi)
+                local width = (0.35 + shape * 4.5) * (1 - t * 0.78)
+                local alpha = math.floor((13 + shape * 72) * fade)
+                render.AddBeam(point, width, scroll + t * 2.1 + strand * 0.13, Color(205, 224, 238, alpha))
             end
 
             render.EndBeam()
@@ -3056,37 +3089,38 @@ if CLIENT then
 
             for step = 0, 6 do
                 local t = step / 6
-                local distance = 3 + t * math.max(0, math.min(length, 82) - 3)
+                local distance = t * math.min(length, 82)
                 local angleOffset = phase + t * 4.9
-                local radius = (2 + t * 10) * (0.9 + math.sin(now * 4 + t * 7 + strand) * 0.1)
+                local radius = 0.9 + t * 9.5
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local point = pos + direction * distance + radial * radius
-                local width = 0.7 + math.sin(t * math.pi) * 2.1
-                local alpha = math.floor((12 + math.sin(t * math.pi) * 38) * fade)
+                local shape = math.sin(t * math.pi)
+                local width = (0.25 + shape * 2.1) * (1 - t * 0.8)
+                local alpha = math.floor((8 + shape * 42) * fade)
                 render.AddBeam(point, width, scroll + t * 1.7 + strand * 0.29, Color(235, 242, 248, alpha))
             end
 
             render.EndBeam()
         end
 
-        render.SetMaterial(suctionWindMat)
-
         for i = 1, 9 do
             local phase = (now * 0.78 + i * 0.137) % 1
             local t = 1 - phase
-            local distance = 2 + t * math.max(0, math.min(length, 88) - 2)
+            local distance = t * math.min(length, 88)
             local angleOffset = now * 3.1 + i * 2.399 + t * 4.2
-            local radius = 2 + t * 11
+            local radius = 1 + t * 10
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local point = pos + direction * distance + radial * radius
-            local inner = point - direction * 8 + radial * 1.8
-            local outer = point + direction * 3 - radial * 1.2
-            local alpha = math.floor((75 + 65 * (1 - t)) * fade)
+            local startDistance = math.max(0, distance - 4)
+            local endDistance = math.min(length, distance + 2)
+            local inner = pos + direction * startDistance + radial * (radius - 1.2)
+            local outer = pos + direction * endDistance + radial * (radius + 1.2)
+            local alpha = math.floor((62 + 68 * (1 - t)) * fade)
 
             render.StartBeam(3)
-                render.AddBeam(outer, 0.2, scroll + i, Color(215, 232, 242, 0))
+                render.AddBeam(inner, 0.2, scroll + i, Color(215, 232, 242, 0))
                 render.AddBeam(point, 2.1, scroll + i + 0.5, Color(225, 238, 246, alpha))
-                render.AddBeam(inner, 0.2, scroll + i + 1, Color(215, 232, 242, 0))
+                render.AddBeam(outer, 0.2, scroll + i + 1, Color(215, 232, 242, 0))
             render.EndBeam()
         end
 
@@ -3095,13 +3129,13 @@ if CLIENT then
         for i = 1, 8 do
             local phase = (now * 0.24 + i * 0.125) % 1
             local t = 1 - phase
-            local distance = 2 + t * math.max(0, math.min(length, 78) - 2)
+            local distance = t * math.min(length, 78)
             local angleOffset = now * 2.2 + i * 2.399
-            local radius = 2 + t * 11
+            local radius = 1 + t * 9
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local puffPos = pos + direction * distance + radial * radius
-            local size = 5 + t * 7
-            local alpha = math.floor((15 + t * 20) * fade)
+            local size = 3 + t * 7
+            local alpha = math.floor((10 + t * 24) * fade)
             render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
         end
     end)
