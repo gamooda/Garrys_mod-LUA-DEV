@@ -927,13 +927,6 @@ local function AshReloadEase(value)
     return value * value * (3 - 2 * value)
 end
 
-local function AshReloadPulse(value, center, width)
-    local distance = math.abs(value - center) / width
-    if distance >= 1 then return 0 end
-    local pulse = 1 - distance
-    return pulse * pulse * (3 - 2 * pulse)
-end
-
 function SWEP:Reload()
     if self.AshReloadingUntil and CurTime() < self.AshReloadingUntil then return end
     if self:Clip1() >= self.Primary.ClipSize or self:Ammo1() <= 0 then return end
@@ -945,7 +938,7 @@ function SWEP:Reload()
 
     local reloadStarted = CurTime()
     local duration = 3.35
-    self:DefaultReload(ACT_VM_RELOAD)
+    if not self:DefaultReload(ACT_VM_RELOAD) then return end
 
     local owner = self:GetOwner()
     if IsValid(owner) then
@@ -2282,6 +2275,7 @@ if CLIENT then
                         local groundPos = TraceToGround(samplePos)
                         if groundPos then
                             SpawnAshResidueParticle(groundPos, state.sizeScale)
+                            SpawnAshResidueParticle(groundPos + VectorRand() * 1.2, state.sizeScale)
                         end
                     end
                 end
