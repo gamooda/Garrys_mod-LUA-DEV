@@ -2897,6 +2897,225 @@ if CLIENT then
         end
     end)
 
+    local ActiveAshCloudVisuals = {}
+
+    local function SpawnAshCloudIgnition(pos, radius, id)
+        local emitter = GetPersistentAshEmitter()
+        if emitter then
+            for i = 1, 26 do
+                local direction = VectorRand():GetNormalized()
+                local spark = emitter:Add(emberMat, pos + direction * math.Rand(3, radius * 0.18))
+                if spark then
+                    spark:SetVelocity(direction * math.Rand(100, 285) + Vector(0, 0, math.Rand(35, 125)))
+                    spark:SetDieTime(math.Rand(0.28, 0.62))
+                    spark:SetStartAlpha(math.Rand(190, 245))
+                    spark:SetEndAlpha(0)
+                    spark:SetStartSize(math.Rand(1.5, 3.2))
+                    spark:SetEndSize(0)
+                    spark:SetColor(255, math.random(82, 155), math.random(22, 48))
+                    spark:SetGravity(Vector(0, 0, -95))
+                    spark:SetAirResistance(12)
+                end
+            end
+
+            for i = 1, 9 do
+                local smoke = emitter:Add(smokeMat, pos + VectorRand() * radius * 0.12)
+                if smoke then
+                    smoke:SetVelocity(VectorRand() * math.Rand(22, 65) + Vector(0, 0, math.Rand(28, 65)))
+                    smoke:SetDieTime(math.Rand(0.75, 1.25))
+                    smoke:SetStartAlpha(math.Rand(105, 145))
+                    smoke:SetEndAlpha(0)
+                    smoke:SetStartSize(math.Rand(13, 21))
+                    smoke:SetEndSize(math.Rand(38, 60))
+                    smoke:SetColor(64, 61, 57)
+                    smoke:SetGravity(Vector(0, 0, 12))
+                    smoke:SetAirResistance(26)
+                end
+            end
+        end
+
+        local light = DynamicLight(42000 + (id or 0))
+        if light then
+            light.pos = pos
+            light.r = 255
+            light.g = 104
+            light.b = 30
+            light.brightness = 4.2
+            light.Decay = 1850
+            light.Size = radius * 2.1
+            light.DieTime = CurTime() + 0.22
+        end
+    end
+
+    net.Receive("AshPistol_AshCloud", function()
+        local id = net.ReadUInt(16)
+        local pos = net.ReadVector()
+        local radius = net.ReadUInt(8)
+        local duration = math.Clamp(net.ReadFloat(), 0.1, 12)
+        ActiveAshCloudVisuals[id] = {
+            pos = pos,
+            radius = radius,
+            expires = RealTime() + duration,
+            nextParticle = 0
+        }
+    end)
+
+    net.Receive("AshPistol_AshCloudIgnite", function()
+        local id = net.ReadUInt(16)
+        local pos = net.ReadVector()
+        local radius = net.ReadUInt(8)
+        ActiveAshCloudVisuals[id] = nil
+        SpawnAshCloudIgnition(pos, radius, id)
+    end)
+
+    hook.Add("Think", "AshPistol_AshCloudVisualThink", function()
+        local now = RealTime()
+        local emitter = nil
+        local spawned = 0
+
+        for id, cloud in pairs(ActiveAshCloudVisuals) do
+            if now >= cloud.expires then
+                ActiveAshCloudVisuals[id] = nil
+            elseif now >= cloud.nextParticle and spawned < 12 then
+                cloud.nextParticle = now + 0.19
+                emitter = emitter or GetPersistentAshEmitter()
+                if emitter then
+                    local angle = math.Rand(0, math.pi * 2)
+                    local offset = Vector(math.cos(angle), math.sin(angle), 0) * math.Rand(0, cloud.radius * 0.62)
+                    local smoke = emitter:Add(smokeMat, cloud.pos + offset + Vector(0, 0, math.Rand(1, 14)))
+                    if smoke then
+                        smoke:SetVelocity(VectorRand() * 8 + Vector(0, 0, math.Rand(9, 20)))
+                        smoke:SetDieTime(math.Rand(1.05, 1.7))
+                        smoke:SetStartAlpha(math.Rand(28, 48))
+                        smoke:SetEndAlpha(0)
+                        smoke:SetStartSize(math.Rand(10, 16))
+                        smoke:SetEndSize(math.Rand(27, 43))
+                        smoke:SetColor(72, 70, 66)
+                        smoke:SetGravity(Vector(0, 0, 5))
+                        smoke:SetAirResistance(32)
+                    end
+                    spawned = spawned + 1
+
+                    if math.random() > 0.68 then
+                        local ember = emitter:Add(emberMat, cloud.pos + offset)
+                        if ember then
+                            ember:SetVelocity(VectorRand() * 16 + Vector(0, 0, math.Rand(12, 28)))
+                            ember:SetDieTime(math.Rand(0.2, 0.42))
+                            ember:SetStartAlpha(math.Rand(110, 175))
+                            ember:SetEndAlpha(0)
+                            ember:SetStartSize(math.Rand(0.8, 1.4))
+                            ember:SetEndSize(0)
+                            ember:SetColor(255, math.random(80, 135), 28)
+                            ember:SetGravity(Vector(0, 0, -18))
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    net.Receive("AshPistol_MaterialHit", function()
+        local pos = net.ReadVector()
+        local normal = net.ReadVector()
+        local reaction = net.ReadUInt(4)
+        local emitter = GetPersistentAshEmitter()
+        if not emitter then return end
+
+        if normal:LengthSqr() < 0.01 then
+            normal = Vector(0, 0, 1)
+        else
+            normal:Normalize()
+        end
+
+        local count = reaction == 7 and 8 or reaction == 6 and 7 or reaction == 8 and 6 or reaction == 3 and 4 or 5
+        for i = 1, count do
+            local direction = (normal * math.Rand(0.25, 0.85) + VectorRand() * 0.9):GetNormalized()
+            local material = reaction == 7 and ashMat or emberMat
+            local particle = emitter:Add(material, pos + normal * 1.5)
+            if particle then
+                local speed = reaction == 6 and math.Rand(105, 220) or reaction == 8 and math.Rand(75, 155) or math.Rand(35, 105)
+                particle:SetVelocity(direction * speed + Vector(0, 0, reaction == 7 and math.Rand(12, 42) or math.Rand(0, 25)))
+                particle:SetDieTime(reaction == 6 and math.Rand(0.16, 0.32) or reaction == 8 and math.Rand(0.2, 0.38) or math.Rand(0.25, 0.48))
+                particle:SetStartAlpha(reaction == 7 and math.Rand(80, 120) or math.Rand(175, 235))
+                particle:SetEndAlpha(0)
+                particle:SetStartSize(reaction == 7 and math.Rand(2, 4) or math.Rand(1.1, 2.1))
+                particle:SetEndSize(reaction == 7 and math.Rand(5, 10) or 0)
+                if reaction == 6 then
+                    particle:SetColor(255, math.random(205, 245), math.random(135, 195))
+                elseif reaction == 8 then
+                    particle:SetColor(175, 220, 255)
+                elseif reaction == 7 then
+                    particle:SetColor(155, 148, 133)
+                elseif reaction == 3 then
+                    particle:SetColor(255, math.random(105, 155), 35)
+                elseif reaction == 4 then
+                    particle:SetColor(255, math.random(75, 125), 38)
+                else
+                    particle:SetColor(255, math.random(125, 190), math.random(50, 90))
+                end
+                particle:SetGravity(Vector(0, 0, reaction == 7 and -22 or -75))
+                particle:SetAirResistance(reaction == 6 and 18 or 28)
+            end
+        end
+
+        if reaction == 3 then
+            for i = 1, 2 do
+                local smoke = emitter:Add(smokeMat, pos + normal * 2)
+                if smoke then
+                    smoke:SetVelocity(normal * math.Rand(12, 28) + Vector(0, 0, math.Rand(12, 25)))
+                    smoke:SetDieTime(math.Rand(0.65, 1.0))
+                    smoke:SetStartAlpha(math.Rand(85, 125))
+                    smoke:SetEndAlpha(0)
+                    smoke:SetStartSize(math.Rand(7, 11))
+                    smoke:SetEndSize(math.Rand(19, 30))
+                    smoke:SetColor(48, 45, 42)
+                    smoke:SetGravity(Vector(0, 0, 8))
+                    smoke:SetAirResistance(25)
+                end
+            end
+        elseif reaction == 4 then
+            local smoke = emitter:Add(smokeMat, pos + normal * 2)
+            if smoke then
+                smoke:SetVelocity(normal * 12 + Vector(0, 0, 13))
+                smoke:SetDieTime(0.75)
+                smoke:SetStartAlpha(72)
+                smoke:SetEndAlpha(0)
+                smoke:SetStartSize(6)
+                smoke:SetEndSize(22)
+                smoke:SetColor(72, 55, 50)
+                smoke:SetGravity(Vector(0, 0, 7))
+                smoke:SetAirResistance(24)
+            end
+        end
+    end)
+
+    hook.Add("HUDPaint", "AshPistol_NozzleHeatHUD", function()
+        local ply = LocalPlayer()
+        if not IsValid(ply) then return end
+        local weapon = ply:GetActiveWeapon()
+        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+
+        local heat = math.Clamp(weapon:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        local overheatUntil = weapon:GetNW2Float("AshPistol_OverheatedUntil", 0)
+        if heat < 0.8 and overheatUntil <= CurTime() then return end
+
+        local width = 154
+        local x = ScrW() * 0.5 - width * 0.5
+        local y = ScrH() * 0.5 + 26
+        draw.RoundedBox(4, x, y, width, 8, Color(12, 13, 17, 185))
+
+        local fill = math.floor((width - 4) * heat / 100)
+        if fill > 0 then
+            local red = math.floor(Lerp(heat / 100, 125, 255))
+            local green = math.floor(Lerp(heat / 100, 190, 78))
+            draw.RoundedBox(3, x + 2, y + 2, fill, 4, Color(red, green, 38, 235))
+        end
+
+        local label = overheatUntil > CurTime() and "NOZZLE OVERHEATED" or "NOZZLE HEAT"
+        local textColor = overheatUntil > CurTime() and Color(255, 105, 72, 235) or Color(225, 225, 230, 205)
+        draw.SimpleText(label, "DermaDefaultBold", ScrW() * 0.5, y - 5, textColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
+    end)
+
     local StreamEmitter = nil
     local StreamAccum = 0
     local StreamAshAccum = 0
@@ -3320,6 +3539,41 @@ if CLIENT then
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
         local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
+        local nozzleHeat = math.Clamp(wep:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+
+        if nozzleHeat > 55 and nowRT >= (wep.AshSteamNext or 0) then
+            wep.AshSteamNext = nowRT + Lerp(nozzleHeat / 100, 0.38, 0.105)
+            local steamEmitter = GetPersistentAshEmitter()
+            if steamEmitter then
+                local steam = steamEmitter:Add(smokeMat, muzzlePos + aimVec * 5 + VectorRand() * 1.5)
+                if steam then
+                    steam:SetVelocity(aimVec * -math.Rand(8, 20) + Vector(0, 0, math.Rand(12, 24)) + ply:GetVelocity() * 0.08)
+                    steam:SetDieTime(math.Rand(0.55, 0.95))
+                    steam:SetStartAlpha(math.Rand(55, 90))
+                    steam:SetEndAlpha(0)
+                    steam:SetStartSize(math.Rand(5, 8))
+                    steam:SetEndSize(math.Rand(17, 25))
+                    steam:SetColor(155, 160, 164)
+                    steam:SetGravity(Vector(0, 0, 7))
+                    steam:SetAirResistance(28)
+                end
+            end
+        end
+
+        if nozzleHeat > 88 then
+            local heatLight = DynamicLight(ply:EntIndex() + 3096)
+            if heatLight then
+                heatLight.pos = muzzlePos
+                heatLight.r = 255
+                heatLight.g = 76
+                heatLight.b = 28
+                heatLight.brightness = 0.5 + nozzleHeat / 115
+                heatLight.Decay = 900
+                heatLight.Size = 90 + nozzleHeat * 0.55
+                heatLight.DieTime = CurTime() + 0.08
+            end
+        end
+
         local firePath = isFiring and BuildEffectPath(muzzlePos, aimVec, math.min(StreamServerRange, 210), ply, wep, 1.6) or nil
         local fireLength = firePath and firePath.length or 0
         local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep, 2.0) or nil
