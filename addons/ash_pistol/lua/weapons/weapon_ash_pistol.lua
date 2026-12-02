@@ -467,18 +467,7 @@ function SWEP:PrimaryAttack()
         })
 
         local hitPos = tr.HitPos
-        local visualTrace = util.TraceLine({
-            start = shootPos,
-            endpos = shootPos + aimVec * maxRange,
-            filter = owner,
-            mask = MASK_SHOT
-        })
         local streamLength = maxRange
-        if visualTrace.StartSolid or visualTrace.AllSolid then
-            streamLength = 0
-        elseif visualTrace.Hit then
-            streamLength = math.Clamp(shootPos:Distance(visualTrace.HitPos) - 2, 0, maxRange)
-        end
 
         if owner:IsPlayer() then
             net.Start("AshPistol_FireStream")
@@ -2737,7 +2726,7 @@ if CLIENT then
                 ply,
                 wep,
                 0,
-                MASK_SHOT,
+                MASK_SOLID,
                 1.5
             )
         end
@@ -2765,7 +2754,7 @@ if CLIENT then
         end
 
         if windTarget > 0 then
-            SuctionWindReach = math.Approach(SuctionWindReach, suctionLength, dt * 185)
+            SuctionWindReach = math.Approach(SuctionWindReach, suctionLength, dt * 150)
         else
             SuctionWindReach = math.Approach(SuctionWindReach, 0, dt * 340)
         end
@@ -3080,13 +3069,17 @@ if CLIENT then
 
         render.SetMaterial(suctionWindMat)
 
+        local primarySpan = 92
+        local primaryReach = math.min(length, primarySpan)
+        local primaryProgress = primaryReach / primarySpan
+
         for strand = 1, 5 do
             local phase = now * 2.6 + strand * math.pi * 0.4
             render.StartBeam(9)
 
             for step = 0, 8 do
-                local t = step / 8
-                local distance = t * math.min(length, 92)
+                local t = step / 8 * primaryProgress
+                local distance = t * primarySpan
                 local angleOffset = phase + t * 5.8
                 local pulse = 0.84 + math.sin(now * 5.2 + t * 8 + strand) * 0.16
                 local radius = (0.8 + t * 11.5) * pulse
@@ -3095,28 +3088,32 @@ if CLIENT then
                     + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
                 local point = pos + direction * distance + radial * radius + turbulence
                 local shape = math.sin(t * math.pi)
-                local width = (0.35 + shape * 4.5) * (1 - t * 0.78)
-                local alpha = math.floor((13 + shape * 72) * fade)
+                local width = (0.55 + shape * 4.2) * (1 - t * 0.55)
+                local alpha = math.floor((22 + shape * 58) * fade)
                 render.AddBeam(point, width, scroll + t * 2.1 + strand * 0.13, Color(205, 224, 238, alpha))
             end
 
             render.EndBeam()
         end
 
+        local secondarySpan = 82
+        local secondaryReach = math.min(length, secondarySpan)
+        local secondaryProgress = secondaryReach / secondarySpan
+
         for strand = 1, 3 do
             local phase = now * -2.1 + strand * math.pi * 0.67
             render.StartBeam(7)
 
             for step = 0, 6 do
-                local t = step / 6
-                local distance = t * math.min(length, 82)
+                local t = step / 6 * secondaryProgress
+                local distance = t * secondarySpan
                 local angleOffset = phase + t * 4.9
                 local radius = 0.9 + t * 9.5
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local point = pos + direction * distance + radial * radius
                 local shape = math.sin(t * math.pi)
-                local width = (0.25 + shape * 2.1) * (1 - t * 0.8)
-                local alpha = math.floor((8 + shape * 42) * fade)
+                local width = (0.35 + shape * 2.1) * (1 - t * 0.6)
+                local alpha = math.floor((14 + shape * 38) * fade)
                 render.AddBeam(point, width, scroll + t * 1.7 + strand * 0.29, Color(235, 242, 248, alpha))
             end
 
@@ -3127,8 +3124,9 @@ if CLIENT then
             local phase = (now * 0.78 + i * 0.137) % 1
             local t = 1 - phase
             local distance = t * math.min(length, 88)
-            local angleOffset = now * 3.1 + i * 2.399 + t * 4.2
-            local radius = 1 + t * 10
+            local shapeT = distance / 88
+            local angleOffset = now * 3.1 + i * 2.399 + shapeT * 4.2
+            local radius = 1 + shapeT * 10
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local point = pos + direction * distance + radial * radius
             local startDistance = math.max(0, distance - 4)
@@ -3144,18 +3142,33 @@ if CLIENT then
             render.EndBeam()
         end
 
+        local frontDistance = math.min(length, primarySpan)
+        local frontProgress = frontDistance / primarySpan
+        local frontRadius = 1.2 + frontProgress * 10.5
+        local frontPhase = now * 3.4
+        render.StartBeam(13)
+        for step = 0, 12 do
+            local angleOffset = step / 12 * math.pi * 2 + frontPhase
+            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+            local point = pos + direction * frontDistance + radial * frontRadius
+            local alpha = math.floor((48 + frontProgress * 52) * fade)
+            render.AddBeam(point, 0.7 + frontProgress * 0.8, scroll + step * 0.12, Color(220, 238, 248, alpha))
+        end
+        render.EndBeam()
+
         render.SetMaterial(smokeMat)
 
         for i = 1, 8 do
             local phase = (now * 0.24 + i * 0.125) % 1
             local t = 1 - phase
             local distance = t * math.min(length, 78)
+            local shapeT = distance / 78
             local angleOffset = now * 2.2 + i * 2.399
-            local radius = 1 + t * 9
+            local radius = 1 + shapeT * 9
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local puffPos = pos + direction * distance + radial * radius
-            local size = 3 + t * 7
-            local alpha = math.floor((10 + t * 24) * fade)
+            local size = 3 + shapeT * 7
+            local alpha = math.floor((10 + shapeT * 24) * fade)
             render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
         end
     end)
