@@ -491,19 +491,21 @@ if SERVER then
                         dmg:SetDamageForce((center - pos):GetNormalized() * damage * 65)
                         ent:TakeDamageInfo(dmg)
 
-                        local phys = ent:GetPhysicsObject()
-                        if IsValid(phys) then
-                            phys:ApplyForceCenter((center - pos):GetNormalized() * math.Clamp(damage * 55, 350, 3200))
-                        end
+                        if IsValid(ent) then
+                            local phys = ent:GetPhysicsObject()
+                            if IsValid(phys) then
+                                phys:ApplyForceCenter((center - pos):GetNormalized() * math.Clamp(damage * 55, 350, 3200))
+                            end
 
-                        if ent:GetClass() == "prop_physics" and IsTargetFlammable(ent) and not ent.IsAshDissolving then
-                            local profile = MaterialProfiles[GetMaterialReaction(ent)] or MaterialProfiles.wood
-                            ent.AshBurnHeat = (ent.AshBurnHeat or 0) + (profile.heat or 1.5) * 1.4
-                            ent.AshLastBurnTime = CurTime()
-                            ent.LastAshAttacker = attacker
-                            ent.LastAshWeapon = inflictor
-                            if ent.AshBurnHeat >= GetRequiredAshHeat(ent, profile) then
-                                StartAshDissolve(ent, attacker, inflictor, 0)
+                            if ent:GetClass() == "prop_physics" and IsTargetFlammable(ent) and not ent.IsAshDissolving then
+                                local profile = MaterialProfiles[GetMaterialReaction(ent)] or MaterialProfiles.wood
+                                ent.AshBurnHeat = (ent.AshBurnHeat or 0) + (profile.heat or 1.5) * 1.4
+                                ent.AshLastBurnTime = CurTime()
+                                ent.LastAshAttacker = attacker
+                                ent.LastAshWeapon = inflictor
+                                if ent.AshBurnHeat >= GetRequiredAshHeat(ent, profile) then
+                                    StartAshDissolve(ent, attacker, inflictor, 0)
+                                end
                             end
                         end
                     end
