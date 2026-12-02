@@ -1022,6 +1022,17 @@ function SWEP:Holster()
         self.AshNozzleHeatPCF = nil
         self.AshNozzleHeatPCFViewModel = nil
         self.AshNozzleHeatPCFAttachment = nil
+        local windEffect = self.AshSuctionWindPCF
+        if windEffect then
+            pcall(function()
+                if windEffect:IsValid() then
+                    windEffect:StopEmission(false, false, false)
+                end
+            end)
+        end
+        self.AshSuctionWindPCF = nil
+        self.AshSuctionWindPCFViewModel = nil
+        self.AshSuctionWindPCFAttachment = nil
     end
     self.AshHeatLastThink = CurTime()
     return true
@@ -1053,6 +1064,17 @@ function SWEP:OnRemove()
         self.AshNozzleHeatPCF = nil
         self.AshNozzleHeatPCFViewModel = nil
         self.AshNozzleHeatPCFAttachment = nil
+        local windEffect = self.AshSuctionWindPCF
+        if windEffect then
+            pcall(function()
+                if windEffect:IsValid() then
+                    windEffect:StopEmission(false, true, false)
+                end
+            end)
+        end
+        self.AshSuctionWindPCF = nil
+        self.AshSuctionWindPCFViewModel = nil
+        self.AshSuctionWindPCFAttachment = nil
         if IsValid(self.AshWorldModel) then
             self.AshWorldModel:Remove()
             self.AshWorldModel = nil
@@ -1136,11 +1158,17 @@ if CLIENT then
         fireGlowMat = emberMat
     end
 
-    local AshNozzlePCFReady = false
+    local AshNozzleHeatPCFReady = false
+    local AshSuctionWindPCFReady = false
     pcall(function()
-        game.AddParticles("particles/gmod_effects.pcf")
-        PrecacheParticleSystem("generic_smoke")
-        AshNozzlePCFReady = true
+        game.AddParticles("particles/ash_pistol_heat.pcf")
+        PrecacheParticleSystem("ash_pistol_nozzle_heat")
+        AshNozzleHeatPCFReady = true
+    end)
+    pcall(function()
+        game.AddParticles("particles/ash_pistol_wind.pcf")
+        PrecacheParticleSystem("ash_pistol_suction_wind")
+        AshSuctionWindPCFReady = true
     end)
 
     local flameMats = {}
@@ -3732,7 +3760,7 @@ if CLIENT then
     end
 
     local function UpdateNozzleHeatPCF(weapon, viewModel, attachmentId, heatRatio)
-        if not AshNozzlePCFReady then
+        if not AshNozzleHeatPCFReady then
             StopNozzleHeatPCF(weapon, false)
             return
         end
@@ -3760,7 +3788,7 @@ if CLIENT then
         StopNozzleHeatPCF(weapon, true)
 
         local ok, effect = pcall(function()
-            return CreateParticleSystem(viewModel, "generic_smoke", PATTACH_POINT_FOLLOW, attachmentId)
+            return CreateParticleSystem(viewModel, "ash_pistol_nozzle_heat", PATTACH_POINT_FOLLOW, attachmentId)
         end)
 
         if ok and effect then
@@ -3776,6 +3804,82 @@ if CLIENT then
                 weapon.AshNozzleHeatPCFAttachment = attachmentId
             end
         end
+    end
+
+    local function StopSuctionWindPCF(weapon, removeAll)
+        if not IsValid(weapon) then return end
+
+        local effect = weapon.AshSuctionWindPCF
+        if effect then
+            pcall(function()
+                if effect:IsValid() then
+                    effect:StopEmission(false, removeAll and true or false, false)
+                end
+            end)
+        end
+
+        weapon.AshSuctionWindPCF = nil
+        weapon.AshSuctionWindPCFViewModel = nil
+        weapon.AshSuctionWindPCFAttachment = nil
+    end
+
+    local function UpdateSuctionWindPCF(weapon, viewModel, attachmentId, data)
+        if not AshSuctionWindPCFReady or not data or data.intensity < 0.12
+            or data.length < 8 or not data.pos or not data.direction
+            or not IsValid(viewModel) or not attachmentId or attachmentId <= 0 then
+            StopSuctionWindPCF(weapon, false)
+            return
+        end
+
+        local direction = data.direction:GetNormalized()
+        local endPosition = data.pos + direction * math.Clamp(data.length, 8, 105)
+        local flowForward = -direction
+        local flowAngle = flowForward:Angle()
+        local current = weapon.AshSuctionWindPCF
+        local valid = false
+
+        if current then
+            pcall(function()
+                valid = current:IsValid()
+            end)
+        end
+
+        if not valid or weapon.AshSuctionWindPCFViewModel ~= viewModel
+            or weapon.AshSuctionWindPCFAttachment ~= attachmentId then
+            StopSuctionWindPCF(weapon, true)
+
+            local ok, effect = pcall(function()
+                return CreateParticleSystem(viewModel, "ash_pistol_suction_wind", PATTACH_POINT_FOLLOW, attachmentId)
+            end)
+
+            if not ok or not effect then return end
+
+            local attached = pcall(function()
+                if effect:IsValid() then
+                    effect:SetIsViewModelEffect(true)
+                end
+            end)
+
+            if not attached then
+                pcall(function()
+                    effect:StopEmission(false, true, false)
+                end)
+                return
+            end
+
+            weapon.AshSuctionWindPCF = effect
+            weapon.AshSuctionWindPCFViewModel = viewModel
+            weapon.AshSuctionWindPCFAttachment = attachmentId
+            current = effect
+        end
+
+        pcall(function()
+            if current:IsValid() then
+                current:SetControlPoint(1, endPosition)
+                current:SetControlPointOrientation(1, flowForward, flowAngle:Right(), flowAngle:Up())
+                current:SetSortOrigin(data.pos)
+            end
+        end)
     end
 
     local function SpawnNozzleHeatParticles(pos, direction, ply, heatRatio)
@@ -3848,6 +3952,7 @@ if CLIENT then
                 LastStreamWeapon:StopFlameSound()
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
+                StopSuctionWindPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = nil
             StreamFiringUntil = 0
@@ -4108,6 +4213,8 @@ if CLIENT then
             SuctionWindData = nil
             SuctionWindReach = 0
         end
+
+        UpdateSuctionWindPCF(wep, viewModel, nozzleAttachmentId, SuctionWindData)
 
         if not isFiring and not isSuctionHeld then
             StreamAimVector = nil
