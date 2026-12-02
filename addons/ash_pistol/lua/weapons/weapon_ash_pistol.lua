@@ -2641,7 +2641,7 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
-    local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask)
+    local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask, safetyMargin)
         maxLength = math.max(tonumber(maxLength) or 0, 0)
         if maxLength <= 0 then return 0 end
 
@@ -2657,7 +2657,7 @@ if CLIENT then
 
         if trace.StartSolid or trace.AllSolid then return 0 end
         if trace.Hit then
-            return math.Clamp(startPos:Distance(trace.HitPos) - extent, 0, maxLength)
+            return math.Clamp(startPos:Distance(trace.HitPos) - math.max(extent, safetyMargin or extent), 0, maxLength)
         end
 
         return maxLength
@@ -2712,7 +2712,8 @@ if CLIENT then
                 ply,
                 wep,
                 3,
-                MASK_SHOT
+                MASK_SHOT,
+                12
             )
         end
 
@@ -2725,7 +2726,8 @@ if CLIENT then
                 ply,
                 wep,
                 4,
-                MASK_SOLID
+                MASK_SOLID,
+                16
             )
         end
 
