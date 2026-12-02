@@ -138,6 +138,7 @@ if SERVER then
 
         local weapon = ply:GetActiveWeapon()
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+        if weapon.AshReloadingUntil and CurTime() < weapon.AshReloadingUntil then return end
         if weapon:UpdateAshInputMode() ~= "suction" then return end
 
         local maxClip = math.max(weapon.Primary.ClipSize or 0, 0)
@@ -225,11 +226,16 @@ if SERVER then
         if target.IsAshDissolving then return end
         if not IsTargetFlammable(target) then return end
 
+        initialProgress = math.Clamp(tonumber(initialProgress) or 0, 0, 0.99)
         target.IsAshDissolving = true
         local originalColor = target:GetColor()
         local originalRenderMode = target:GetRenderMode()
+        if target:IsPlayer() then
+            target.AshDissolveOriginalColor = originalColor
+            target.AshDissolveOriginalRenderMode = originalRenderMode
+        end
         local duration = ComputeBurnDuration(target)
-        local startOffset = (initialProgress or 0) * duration
+        local startOffset = initialProgress * duration
         local startTime = CurTime() - startOffset
 
         if target:IsNPC() and target.SetShouldServerRagdoll then
@@ -250,7 +256,9 @@ if SERVER then
             startTime = startTime,
             duration = duration,
             attacker = attacker,
-            weapon = weapon
+            weapon = weapon,
+            originalColor = originalColor,
+            originalRenderMode = originalRenderMode
         }
 
         local collisionDisabled = false
@@ -306,6 +314,8 @@ if SERVER then
                         target:SetColor(originalColor)
                         target:SetRenderMode(originalRenderMode)
                         target.IsAshDissolving = false
+                        target.AshDissolveOriginalColor = nil
+                        target.AshDissolveOriginalRenderMode = nil
                     else
                         target:Remove()
                     end
@@ -328,6 +338,14 @@ if SERVER then
                 timer.Remove(burnData.timerName)
                 ActiveBurnTimers[ownerEnt] = nil
                 progress = math.Clamp((CurTime() - burnData.startTime) / burnData.duration, 0, 0.75)
+
+                if ownerEnt:IsPlayer() then
+                    ownerEnt:SetColor(burnData.originalColor or color_white)
+                    ownerEnt:SetRenderMode(burnData.originalRenderMode or RENDERMODE_NORMAL)
+                    ownerEnt.IsAshDissolving = false
+                    ownerEnt.AshDissolveOriginalColor = nil
+                    ownerEnt.AshDissolveOriginalRenderMode = nil
+                end
             end
 
             net.Start("AshPistol_TransferRagdoll")
@@ -358,6 +376,26 @@ if SERVER then
             timer.Remove(burnData.timerName)
             ActiveBurnTimers[ent] = nil
         end
+    end)
+
+    hook.Add("PlayerSpawn", "AshPistol_RestorePlayerBurnState", function(ply)
+        local burnData = ActiveBurnTimers[ply]
+        if burnData then
+            timer.Remove(burnData.timerName)
+            ActiveBurnTimers[ply] = nil
+        end
+
+        local originalColor = burnData and burnData.originalColor or ply.AshDissolveOriginalColor
+        local originalRenderMode = burnData and burnData.originalRenderMode or ply.AshDissolveOriginalRenderMode
+
+        if originalColor then
+            ply:SetColor(originalColor)
+            ply:SetRenderMode(originalRenderMode or RENDERMODE_NORMAL)
+        end
+
+        ply.IsAshDissolving = false
+        ply.AshDissolveOriginalColor = nil
+        ply.AshDissolveOriginalRenderMode = nil
     end)
 
     SWEP.StartAshDissolveServer = StartAshDissolve
@@ -540,6 +578,10 @@ end
 function SWEP:SecondaryAttack()
     local mode = self:UpdateAshInputMode()
     self:SetNextSecondaryFire(CurTime() + self.Secondary.Delay)
+    if self.AshReloadingUntil and CurTime() < self.AshReloadingUntil then
+        self:SetNextSecondaryFire(self.AshReloadingUntil)
+        return
+    end
     if mode == "fire" then return end
 end
 
@@ -1588,7 +1630,9 @@ if CLIENT then
             end
         end
 
-        local startCurTime = CurTime() - (initialProgress or 0) * duration
+        duration = math.max(tonumber(duration) or 2.5, 0.1)
+        initialProgress = math.Clamp(tonumber(initialProgress) or 0, 0, 0.99)
+        local startCurTime = CurTime() - initialProgress * duration
         local emitter = ParticleEmitter(ent:GetPos(), false)
         if not emitter then return end
 
@@ -1682,7 +1726,7 @@ if CLIENT then
             emitter = emitter,
             transferred = false,
             spawnAccum = 0,
-            startCurTime = CurTime(),
+            startCurTime = startCurTime,
             duration = duration,
             isCharacter = isCharacter,
             isClientOnlyRagdoll = isClientOnlyRagdoll,
@@ -2245,6 +2289,7 @@ if CLIENT then
 
     local SuctionActiveRecords = {}
     local SuctionStartAccum = 0
+    local SuctionNextScan = 0
 
     local function RestoreSuctionParticle(record)
         if not record then return end
@@ -2269,6 +2314,7 @@ if CLIENT then
             SuctionActiveRecords[i] = nil
         end
         SuctionStartAccum = 0
+        SuctionNextScan = 0
     end
 
     local function GetSuctionAmmoRoom(ply, weapon)
@@ -2416,6 +2462,9 @@ if CLIENT then
         if room <= 0 or active >= 20 then return end
 
         SuctionStartAccum = SuctionStartAccum + dt * 36
+        if now < SuctionNextScan then return end
+        SuctionNextScan = now + 0.05
+
         local startBudget = math.min(math.floor(SuctionStartAccum), 8)
         if startBudget <= 0 then return end
         SuctionStartAccum = SuctionStartAccum - startBudget
@@ -2949,8 +2998,9 @@ if CLIENT then
         if dt > 0.1 then dt = 0.1 end
 
         local inputMode = wep:UpdateAshInputMode()
-        local isFiring = StreamFiringUntil > nowRT and inputMode == "fire"
-        local isSuctionHeld = ply:KeyDown(IN_ATTACK2) and inputMode == "suction"
+        local isReloading = wep.AshReloadingUntil and CurTime() < wep.AshReloadingUntil or false
+        local isFiring = not isReloading and StreamFiringUntil > nowRT and inputMode == "fire"
+        local isSuctionHeld = not isReloading and ply:KeyDown(IN_ATTACK2) and inputMode == "suction"
         local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
