@@ -689,12 +689,17 @@ function SWEP:Think()
         self.AshHeatLastThink = now
 
         local owner = self:GetOwner()
+        if self.AshOverheatedUntil and self.AshOverheatedUntil > 0 and now >= self.AshOverheatedUntil then
+            self.AshOverheatedUntil = 0
+            self.AshNozzleHeat = math.min(self.AshNozzleHeat or 0, 22)
+        end
+
         local overheated = now < (self.AshOverheatedUntil or 0)
         local firing = IsValid(owner) and owner:Alive() and owner:KeyDown(IN_ATTACK)
             and self.AshInputMode == "fire" and self:Clip1() > 0 and not self.AshReloadingUntil
 
         if not firing or overheated then
-            local coolingRate = overheated and 29 or 21
+            local coolingRate = overheated and 38 or 25
             self.AshNozzleHeat = math.max(0, (self.AshNozzleHeat or 0) - dt * coolingRate)
         end
 
@@ -742,6 +747,13 @@ function SWEP:PrimaryAttack()
         return
     end
 
+    if SERVER and self.AshOverheatedUntil and self.AshOverheatedUntil > 0 and CurTime() >= self.AshOverheatedUntil then
+        self.AshOverheatedUntil = 0
+        self.AshNozzleHeat = math.min(self.AshNozzleHeat or 0, 22)
+        self:SetNW2Float("AshPistol_Heat", self.AshNozzleHeat)
+        self:SetNW2Float("AshPistol_OverheatedUntil", 0)
+    end
+
     local overheatUntil = SERVER and (self.AshOverheatedUntil or 0) or self:GetNW2Float("AshPistol_OverheatedUntil", 0)
     if CurTime() < overheatUntil then
         self:SetNextPrimaryFire(overheatUntil)
@@ -755,13 +767,22 @@ function SWEP:PrimaryAttack()
 
     if SERVER then
         self.AshNozzleHeat = math.min(100, (self.AshNozzleHeat or 0) + 2)
-        if self.AshNozzleHeat >= 100 then
+        if self.AshNozzleHeat >= 100 and (self.AshOverheatedUntil or 0) <= CurTime() then
+            self.AshNozzleHeat = 100
             self.AshOverheatedUntil = CurTime() + 2.8
             self:SetNW2Float("AshPistol_Heat", 100)
             self:SetNW2Float("AshPistol_OverheatedUntil", self.AshOverheatedUntil)
+
             local owner = self:GetOwner()
             if IsValid(owner) then
-                owner:EmitSound("ambient/gas/steam2.wav", 68, 92, 0.68, CHAN_WEAPON)
+                local soundPath = "ambient/gas/steam2.wav"
+                owner:StopSound(soundPath)
+                owner:EmitSound(soundPath, 68, 92, 0.7, CHAN_WEAPON)
+                timer.Simple(0.9, function()
+                    if IsValid(owner) then
+                        owner:StopSound(soundPath)
+                    end
+                end)
             end
         end
     end
@@ -990,9 +1011,17 @@ if CLIENT then
             self.AshWorldModel:SetAngles(self:GetAngles())
         end
 
+        local heat = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        local heatRatio = heat / 100
+        self.AshWorldModel:SetColor(Color(
+            255,
+            math.floor(Lerp(heatRatio, 255, 58)),
+            math.floor(Lerp(heatRatio, 255, 34)),
+            255
+        ))
         self.AshWorldModel:DrawModel()
 
-        if self:GetNW2Float("AshPistol_Heat", 0) > 0.5 and self.DrawAshHeatIndicator then
+        if heat > 0.5 and self.DrawAshHeatIndicator then
             local attachments = self.AshWorldModel:GetAttachments()
             if attachments then
                 for _, info in pairs(attachments) do
@@ -3150,16 +3179,23 @@ if CLIENT then
             local segmentHeat = math.Clamp((heat - i * 12.5) / 12.5, 0, 1)
             if segmentHeat > 0 then
                 local ringAngle = i * math.pi * 0.25
-                local ringOffset = right * math.cos(ringAngle) * 3.1 + up * math.sin(ringAngle) * 3.1
+                local ringOffset = right * math.cos(ringAngle) * 5 + up * math.sin(ringAngle) * 5
                 local dotPos = pos - forward * 2.2 + ringOffset
                 local brightness = segmentHeat * pulse
-                local size = 1.3 + brightness * 1.7
-                render.DrawSprite(dotPos, size, size, Color(255, colorGreen, colorBlue, math.floor(70 + brightness * 185)))
+                local size = 2.2 + brightness * 3.2
+                render.DrawSprite(dotPos, size, size, Color(255, colorGreen, colorBlue, math.floor(90 + brightness * 165)))
             end
         end
 
-        local glowSize = 4 + heatRatio * 13
-        render.DrawSprite(pos - forward * 1.5, glowSize, glowSize, Color(255, colorGreen, colorBlue, math.floor(heatRatio * 82)))
+        local glowSize = 8 + heatRatio * 25
+        render.DrawSprite(pos - forward * 1.5, glowSize, glowSize, Color(255, colorGreen, colorBlue, math.floor(heatRatio * 125)))
+
+        if heat > 45 then
+            render.SetMaterial(smokeMat)
+            local plumeAlpha = math.floor(math.Clamp((heat - 45) / 55, 0, 1) * 75)
+            render.DrawSprite(pos - forward * 3 + up * 5, 11 + heatRatio * 15, 17 + heatRatio * 22, Color(104, 100, 94, plumeAlpha))
+            render.DrawSprite(pos - forward * 7 - right * 3 + up * 8, 8 + heatRatio * 12, 14 + heatRatio * 18, Color(125, 119, 108, math.floor(plumeAlpha * 0.72)))
+        end
     end
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_FirstPersonHeatIndicator", function(bDrawingDepth, bDrawingSkybox)
@@ -3264,6 +3300,21 @@ if CLIENT then
 
         return nil
     end
+
+    hook.Add("PreDrawViewModel", "AshPistol_HeatTintViewModel", function(vm, ply, weapon)
+        if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
+        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+
+        local heat = math.Clamp(weapon:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        local amount = math.Clamp(heat / 100, 0, 1)
+        local green = Lerp(amount * 0.92, 1, 0.25)
+        local blue = Lerp(amount, 1, 0.14)
+        render.SetColorModulation(1, green, blue)
+    end)
+
+    hook.Add("PostDrawViewModel", "AshPistol_ResetHeatTint", function()
+        render.SetColorModulation(1, 1, 1)
+    end)
 
     hook.Add("PostDrawViewModel", "AshPistol_CacheWorldMuzzle", function(vm, ply, weapon)
         if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
@@ -3581,21 +3632,31 @@ if CLIENT then
         local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
         local nozzleHeat = math.Clamp(wep:GetNW2Float("AshPistol_Heat", 0), 0, 100)
 
-        if nozzleHeat > 55 and nowRT >= (wep.AshSteamNext or 0) then
-            wep.AshSteamNext = nowRT + Lerp(nozzleHeat / 100, 0.38, 0.105)
+        if nozzleHeat > 38 and nowRT >= (wep.AshSteamNext or 0) then
+            wep.AshSteamNext = nowRT + Lerp(nozzleHeat / 100, 0.32, 0.045)
             local steamEmitter = GetPersistentAshEmitter()
             if steamEmitter then
-                local steam = steamEmitter:Add(smokeMat, muzzlePos + aimVec * 5 + VectorRand() * 1.5)
-                if steam then
-                    steam:SetVelocity(aimVec * -math.Rand(8, 20) + Vector(0, 0, math.Rand(12, 24)) + ply:GetVelocity() * 0.08)
-                    steam:SetDieTime(math.Rand(0.55, 0.95))
-                    steam:SetStartAlpha(math.Rand(55, 90))
-                    steam:SetEndAlpha(0)
-                    steam:SetStartSize(math.Rand(5, 8))
-                    steam:SetEndSize(math.Rand(17, 25))
-                    steam:SetColor(155, 160, 164)
-                    steam:SetGravity(Vector(0, 0, 7))
-                    steam:SetAirResistance(28)
+                local amount = nozzleHeat > 88 and 4 or nozzleHeat > 68 and 3 or nozzleHeat > 48 and 2 or 1
+                for i = 1, amount do
+                    local steamPos = muzzlePos - aimVec * math.Rand(1, 8) + VectorRand() * math.Rand(1, 4)
+                    local steam = steamEmitter:Add(smokeMat, steamPos)
+                    if steam then
+                        steam:SetVelocity(
+                            aimVec * -math.Rand(8, 26)
+                            + Vector(0, 0, math.Rand(18, 42))
+                            + ply:GetVelocity() * 0.08
+                            + VectorRand() * math.Rand(2, 9)
+                        )
+                        steam:SetDieTime(math.Rand(0.8, 1.45))
+                        steam:SetStartAlpha(math.Rand(75, 125) * nozzleHeat / 100)
+                        steam:SetEndAlpha(0)
+                        steam:SetStartSize(math.Rand(8, 14) + nozzleHeat * 0.045)
+                        steam:SetEndSize(math.Rand(27, 44) + nozzleHeat * 0.12)
+                        local soot = math.floor(math.Clamp((nozzleHeat - 38) / 62, 0, 1) * 35)
+                        steam:SetColor(150 - soot, 153 - soot, 155 - soot)
+                        steam:SetGravity(Vector(0, 0, 12))
+                        steam:SetAirResistance(20)
+                    end
                 end
             end
         end
