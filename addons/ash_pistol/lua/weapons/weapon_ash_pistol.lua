@@ -1143,6 +1143,7 @@ if CLIENT then
     local AshNozzleHeatPCFReady = false
     local AshSuctionWindPCFReady = false
     local AshSuctionSurfacePCFReady = false
+    local AshFlameStreamPCFReady = false
 
     pcall(function()
         game.AddParticles("particles/ash_pistol_heat.pcf")
@@ -1158,6 +1159,12 @@ if CLIENT then
         PrecacheParticleSystem("ash_pistol_suction_surface")
         AshSuctionWindPCFReady = true
         AshSuctionSurfacePCFReady = true
+    end)
+
+    pcall(function()
+        game.AddParticles("particles/ash_pistol_flame.pcf")
+        PrecacheParticleSystem("ash_pistol_flame_stream")
+        AshFlameStreamPCFReady = true
     end)
 
     local flameMats = {}
@@ -3295,7 +3302,6 @@ if CLIENT then
     end)
 
     local StreamEmitter = nil
-    local StreamAccum = 0
     local StreamAshAccum = 0
     local StreamSmokeAccum = 0
     local StreamLastUpdate = RealTime()
@@ -3304,7 +3310,6 @@ if CLIENT then
     local StreamServerRange = 280
     local StreamHazeData = nil
     local StreamImpactLast = 0
-    local StreamNozzleContactLast = 0
     local CachedMuzzlePosition = nil
     local CachedMuzzleDirection = nil
     local CachedMuzzleViewModel = nil
@@ -4077,6 +4082,83 @@ if CLIENT then
         end
     end
 
+
+    local function StopFlameStreamPCF(weapon, removeAll)
+        if not IsValid(weapon) then return end
+
+        local effect = weapon.AshFlameStreamPCF
+        if effect then
+            pcall(function()
+                if effect:IsValid() then
+                    effect:StopEmission(false, removeAll and true or false, false)
+                end
+            end)
+        end
+
+        weapon.AshFlameStreamPCF = nil
+        weapon.AshFlameStreamPCFAnchor = nil
+        weapon.AshFlameStreamPCFAttachment = nil
+    end
+
+    local function UpdateFlameStreamPCF(weapon, anchor, attachmentId, isViewModel, data)
+        if not AshFlameStreamPCFReady or not IsValid(weapon)
+            or not IsValid(anchor) or not attachmentId or attachmentId <= 0
+            or not data or not data.pos or not data.direction or data.length <= 0.05 then
+            StopFlameStreamPCF(weapon, false)
+            return
+        end
+
+        local current = weapon.AshFlameStreamPCF
+        local valid = false
+
+        if current then
+            pcall(function()
+                valid = current:IsValid()
+            end)
+        end
+
+        if not valid or weapon.AshFlameStreamPCFAnchor ~= anchor
+            or weapon.AshFlameStreamPCFAttachment ~= attachmentId then
+            StopFlameStreamPCF(weapon, false)
+
+            local ok, effect = pcall(function()
+                return CreateParticleSystem(anchor, "ash_pistol_flame_stream", PATTACH_POINT_FOLLOW, attachmentId)
+            end)
+
+            if not ok or not effect then return end
+
+            local attached = pcall(function()
+                if effect:IsValid() then
+                    effect:SetIsViewModelEffect(isViewModel and true or false)
+                end
+            end)
+
+            if not attached then
+                pcall(function()
+                    effect:StopEmission(false, true, false)
+                end)
+                return
+            end
+
+            weapon.AshFlameStreamPCF = effect
+            weapon.AshFlameStreamPCFAnchor = anchor
+            weapon.AshFlameStreamPCFAttachment = attachmentId
+            current = effect
+        end
+
+        local direction = data.direction:GetNormalized()
+        local endpoint = data.pos + direction * math.Clamp(data.length, 6, 210)
+        local orientation = direction:Angle()
+
+        pcall(function()
+            if current:IsValid() then
+                current:SetControlPoint(1, endpoint)
+                current:SetControlPointOrientation(1, direction, orientation:Right(), orientation:Up())
+                current:SetSortOrigin(data.pos)
+            end
+        end)
+    end
+
     local function SpawnReloadSteam(emitter, position, direction, ply, count)
         if not emitter then return end
 
@@ -4111,6 +4193,7 @@ if CLIENT then
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
                 StopSuctionWindPCF(LastStreamWeapon, true)
+                StopFlameStreamPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = nil
             StreamFiringUntil = 0
@@ -4120,7 +4203,6 @@ if CLIENT then
             SuctionWindData = nil
             SuctionWindIntensity = 0
             SuctionWindReach = 0
-            StreamAccum = 0
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             CachedMuzzlePosition = nil
@@ -4144,6 +4226,7 @@ if CLIENT then
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
                 StopSuctionWindPCF(LastStreamWeapon, true)
+                StopFlameStreamPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = nil
             StreamFiringUntil = 0
@@ -4153,7 +4236,6 @@ if CLIENT then
             SuctionWindData = nil
             SuctionWindIntensity = 0
             SuctionWindReach = 0
-            StreamAccum = 0
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             CachedMuzzlePosition = nil
@@ -4176,6 +4258,7 @@ if CLIENT then
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
                 StopSuctionWindPCF(LastStreamWeapon, true)
+                StopFlameStreamPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = wep
         end
@@ -4308,6 +4391,16 @@ if CLIENT then
 
         local firePath = isFiring and BuildEffectPath(muzzlePos, aimVec, math.min(StreamServerRange, 210), ply, wep, 1.6) or nil
         local fireLength = firePath and firePath.length or 0
+        local flameLength = fireLength
+        if firePath and firePath.surfaceHit then
+            flameLength = math.max(flameLength, 8)
+        end
+        UpdateFlameStreamPCF(wep, nozzleEntity, nozzleAttachmentId, nozzleIsViewModel, isFiring and {
+            pos = muzzlePos,
+            direction = aimVec,
+            length = flameLength
+        } or nil)
+
         local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep, 2.0) or nil
         local suctionLength = suctionPath and suctionPath.length or 0
 
@@ -4414,40 +4507,15 @@ if CLIENT then
         end
 
         if fireLength <= 0.05 then
+            StreamHazeData = nil
+            if StreamEmitter then
+                StreamEmitter:Finish()
+                StreamEmitter = nil
+            end
             if firePath and firePath.surfaceHit then
                 wep:StartFlameSound()
-
-                if not StreamEmitter then
-                    StreamEmitter = ParticleEmitter(muzzlePos, false)
-                else
-                    StreamEmitter:SetPos(muzzlePos)
-                end
-
-                if nowRT - StreamNozzleContactLast >= 0.045 then
-                    StreamNozzleContactLast = nowRT
-                    local contactFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * 0.25)
-                    if contactFlame then
-                        contactFlame:SetVelocity(aimVec * 34 + ply:GetVelocity() * 0.2 + VectorRand() * 5)
-                        contactFlame:SetDieTime(0.065)
-                        contactFlame:SetStartAlpha(225)
-                        contactFlame:SetEndAlpha(0)
-                        contactFlame:SetStartSize(2.8)
-                        contactFlame:SetEndSize(0)
-                        contactFlame:SetRoll(math.Rand(0, 360))
-                        contactFlame:SetRollDelta(math.Rand(-4, 4))
-                        contactFlame:SetColor(255, math.random(145, 205), math.random(55, 105))
-                        contactFlame:SetGravity(Vector(0, 0, 18))
-                        contactFlame:SetAirResistance(75)
-                        contactFlame:SetCollide(true)
-                    end
-                end
             else
-                StreamHazeData = nil
                 wep:StopFlameSound()
-                if StreamEmitter then
-                    StreamEmitter:Finish()
-                    StreamEmitter = nil
-                end
             end
             return
         end
@@ -4468,26 +4536,6 @@ if CLIENT then
             StreamEmitter = ParticleEmitter(muzzlePos, false)
         else
             StreamEmitter:SetPos(muzzlePos)
-        end
-
-        if fireLength < 18 then
-            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], GetEffectPathPoint(firePath, 0))
-            if shortFlame then
-                local shortSpeed = math.Clamp(40 + fireLength * 5, 40, 85)
-                shortFlame:SetVelocity(aimVec * shortSpeed + ply:GetVelocity() * 0.2)
-                shortFlame:SetDieTime(math.Clamp(math.max(fireLength, 2) / (shortSpeed * 2), 0.035, 0.1))
-                shortFlame:SetStartAlpha(225)
-                shortFlame:SetEndAlpha(0)
-                shortFlame:SetStartSize(math.Clamp(1.8 + fireLength * 0.08, 1.8, 3.2))
-                shortFlame:SetEndSize(0)
-                shortFlame:SetRoll(math.Rand(0, 360))
-                shortFlame:SetRollDelta(math.Rand(-5, 5))
-                shortFlame:SetColor(255, math.random(145, 205), math.random(55, 105))
-                shortFlame:SetGravity(Vector(0, 0, 24))
-                shortFlame:SetAirResistance(75)
-                shortFlame:SetCollide(true)
-                shortFlame:SetBounce(0.03)
-            end
         end
 
         local hitPos = GetEffectPathPoint(firePath, fireLength)
@@ -4512,12 +4560,6 @@ if CLIENT then
                 end
             end
         end
-
-        StreamAccum = StreamAccum + dt * 78 * throttle
-        if StreamAccum > 12 then StreamAccum = 12 end
-
-        local pCount = math.floor(StreamAccum)
-        StreamAccum = StreamAccum - pCount
 
         StreamAshAccum = StreamAshAccum + dt * 10 * throttle
         local ashCount = math.floor(StreamAshAccum)
@@ -4579,59 +4621,6 @@ if CLIENT then
                     smoke:SetAirResistance(24)
                     smoke:SetCollide(true)
                     smoke:SetBounce(0.02)
-                end
-            end
-        end
-
-        if maxParticleDistance > 3 then
-            for i = 1, pCount do
-                local fMat = flameMats[math.random(1, #flameMats)]
-                local flameDistance = 0
-                local flameDirection = GetEffectPathDirection(firePath, flameDistance)
-                local particle = StreamEmitter:Add(fMat, GetEffectPathPoint(firePath, flameDistance) + VectorRand() * 1.5)
-                if particle then
-                    local spread = VectorRand() * 0.045
-                    local direction = (flameDirection + spread):GetNormalized()
-                    local speed = math.Rand(380, 490)
-                    local remainingDistance = math.max(maxParticleDistance - flameDistance, 3)
-                    local life = math.min(math.Rand(0.26, 0.36), remainingDistance / speed)
-
-                    if life > 0.025 then
-                        particle:SetVelocity(direction * speed + ply:GetVelocity() * 0.75)
-                        particle:SetDieTime(life)
-                        particle:SetStartAlpha(205)
-                        particle:SetEndAlpha(0)
-                        particle:SetStartSize(math.Rand(2.4, 4.2))
-                        particle:SetEndSize(math.Rand(11, 18))
-                        particle:SetRoll(math.Rand(0, 360))
-                        particle:SetRollDelta(math.Rand(-5, 5))
-                        particle:SetColor(255, math.random(130, 200), math.random(40, 90))
-                        particle:SetGravity(Vector(0, 0, 35))
-                        particle:SetAirResistance(95)
-                        particle:SetCollide(true)
-                        particle:SetBounce(0.1)
-                    else
-                        particle:SetDieTime(0.01)
-                    end
-                end
-
-                if math.random() > 0.72 then
-                    local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
-                    local emberPathDirection = GetEffectPathDirection(firePath, emberDistance)
-                    local ember = StreamEmitter:Add(emberMat, GetEffectPathPoint(firePath, emberDistance))
-                    if ember then
-                        local emberDirection = (emberPathDirection + VectorRand() * 0.08):GetNormalized()
-                        local emberSpeed = math.Rand(420, 550)
-                        ember:SetVelocity(emberDirection * emberSpeed)
-                        ember:SetDieTime(math.min(math.Rand(0.24, 0.42), math.max(maxParticleDistance - emberDistance, 2) / emberSpeed))
-                        ember:SetStartAlpha(230)
-                        ember:SetEndAlpha(0)
-                        ember:SetStartSize(math.Rand(1.1, 1.8))
-                        ember:SetEndSize(0)
-                        ember:SetColor(255, math.random(100, 170), 30)
-                        ember:SetGravity(Vector(0, 0, -40))
-                        ember:SetCollide(true)
-                    end
                 end
             end
         end
