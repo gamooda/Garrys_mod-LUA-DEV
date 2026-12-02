@@ -103,10 +103,6 @@ def force(cp, amount):
     return op("Pull towards control point", [("amount of force", "float", amount), ("control point number", "int", cp), ("falloff power", "float", 1.4)])
 
 
-def spin(cp, rate, axis):
-    return op("Movement Rotate Particle Around Axis", [("control point", "int", cp), ("rotation rate", "float", rate), ("rotation axis", "vector3", axis), ("use local space", "bool", True)])
-
-
 def offset(a, b, cp=0):
     return op("Position Modify Offset Random", [("offset in local space 0/1", "bool", True), ("offset min", "vector3", a), ("offset max", "vector3", b), ("control_point_number", "int", cp)])
 
