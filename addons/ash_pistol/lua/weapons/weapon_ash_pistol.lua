@@ -1011,6 +1011,17 @@ function SWEP:Holster()
             self.AshReloadEmitter:Finish()
             self.AshReloadEmitter = nil
         end
+        local heatEffect = self.AshNozzleHeatPCF
+        if heatEffect then
+            pcall(function()
+                if heatEffect:IsValid() then
+                    heatEffect:StopEmission(false, false, false)
+                end
+            end)
+        end
+        self.AshNozzleHeatPCF = nil
+        self.AshNozzleHeatPCFViewModel = nil
+        self.AshNozzleHeatPCFAttachment = nil
     end
     self.AshHeatLastThink = CurTime()
     return true
@@ -1031,6 +1042,17 @@ function SWEP:OnRemove()
             self.AshReloadEmitter:Finish()
             self.AshReloadEmitter = nil
         end
+        local heatEffect = self.AshNozzleHeatPCF
+        if heatEffect then
+            pcall(function()
+                if heatEffect:IsValid() then
+                    heatEffect:StopEmission(false, true, false)
+                end
+            end)
+        end
+        self.AshNozzleHeatPCF = nil
+        self.AshNozzleHeatPCFViewModel = nil
+        self.AshNozzleHeatPCFAttachment = nil
         if IsValid(self.AshWorldModel) then
             self.AshWorldModel:Remove()
             self.AshWorldModel = nil
