@@ -3259,8 +3259,10 @@ if CLIENT then
     local StreamImpactLast = 0
     local StreamNozzleContactLast = 0
     local CachedMuzzlePosition = nil
+    local CachedMuzzleDirection = nil
     local CachedMuzzleViewModel = nil
     local CachedMuzzleTime = 0
+    local CachedMuzzleFrame = -1
     local LastStreamWeapon = nil
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
@@ -3295,8 +3297,8 @@ if CLIENT then
                 local angleOffset = phase + t * 5.5
                 local radius = (2.4 + intensity * 2.8) * (0.72 + t * 0.28)
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local turbulence = right * math.sin(now * 1.9 + t * 6.5 + strand) * (0.55 + intensity * 1.4)
-                    + up * math.cos(now * 1.65 + t * 5.8 + strand * 1.7) * (0.45 + intensity * 1.25)
+                local turbulence = right * math.sin(now * 1.9 + t * 6.5 + strand) * (0.18 + intensity * 0.48)
+                    + up * math.cos(now * 1.65 + t * 5.8 + strand * 1.7) * (0.16 + intensity * 0.42)
                 local point = pos - forward * along + radial * radius + turbulence
                 local shape = math.sin(t * math.pi)
                 local width = (0.2 + shape * (1.0 + intensity * 1.8)) * intensity
@@ -3318,8 +3320,8 @@ if CLIENT then
 
             for step = 0, 8 do
                 local t = step / 8
-                local drift = math.sin(phase + t * 3.8) * (1.5 + t * 4.2) * intensity
-                local side = math.cos(phase * 0.82 + t * 3.1) * (1.3 + t * 3.1) * intensity
+                local drift = math.sin(phase + t * 3.8) * (0.45 + t * 1.25) * intensity
+                local side = math.cos(phase * 0.82 + t * 3.1) * (0.38 + t * 0.95) * intensity
                 local point = pos - forward * (1.5 + t * 12) + up * (t * (5 + intensity * 9) + drift)
                     + right * side
                 local width = (0.2 + math.sin(t * math.pi) * (1.05 + intensity * 1.45)) * intensity
@@ -3348,9 +3350,12 @@ if CLIENT then
 
         local weapon = ply:GetActiveWeapon()
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-        if not CachedMuzzlePosition or CachedMuzzleViewModel ~= ply:GetViewModel() or RealTime() - CachedMuzzleTime > 0.04 then return end
+        if not CachedMuzzlePosition or not CachedMuzzleDirection
+            or CachedMuzzleViewModel ~= ply:GetViewModel()
+            or CachedMuzzleFrame ~= FrameNumber()
+            or RealTime() - CachedMuzzleTime > 0.04 then return end
 
-        weapon:DrawAshHeatIndicator(CachedMuzzlePosition, ply:EyeAngles():Forward())
+        weapon:DrawAshHeatIndicator(CachedMuzzlePosition, CachedMuzzleDirection)
     end)
 
     local function SpawnStreamImpactPuff(pos, normal)
@@ -3468,7 +3473,14 @@ if CLIENT then
         end
 
         local attachment = FindViewModelMuzzleAttachment(vm)
-        if not attachment or not attachment.Pos then return end
+        if not attachment or not attachment.Pos then
+            CachedMuzzlePosition = nil
+            CachedMuzzleDirection = nil
+            CachedMuzzleViewModel = nil
+            CachedMuzzleTime = 0
+            CachedMuzzleFrame = -1
+            return
+        end
 
         local view = render.GetViewSetup()
         if not view then return end
@@ -3496,8 +3508,17 @@ if CLIENT then
             + right * (offset:Dot(right) * ratio)
             + up * (offset:Dot(up) * ratio)
 
+        local muzzleDirection = attachment.Ang and attachment.Ang:Forward() or forward
+        if muzzleDirection:LengthSqr() > 0.001 then
+            muzzleDirection:Normalize()
+            CachedMuzzleDirection = muzzleDirection
+        else
+            CachedMuzzleDirection = forward
+        end
+
         CachedMuzzleViewModel = vm
         CachedMuzzleTime = RealTime()
+        CachedMuzzleFrame = FrameNumber()
     end)
 
     local function GetMuzzlePosition(ply)
@@ -3950,7 +3971,7 @@ if CLIENT then
         local suctionLength = suctionPath and suctionPath.length or 0
 
         local windTarget = isSucking and (suctionLength > 0.05 or (suctionPath and suctionPath.surfaceHit)) and 1 or 0
-        local windRate = windTarget > SuctionWindIntensity and 4.8 or 24
+        local windRate = windTarget > SuctionWindIntensity and 4.8 or 2.4
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
         if windTarget > 0 then
@@ -4305,7 +4326,6 @@ if CLIENT then
         local right = angle:Right()
         local up = angle:Up()
         local intensity = math.Clamp(data.intensity or 0, 0, 1)
-        intensity = intensity * intensity * (3 - 2 * intensity)
         local fade = math.Clamp((data.untilTime - now) / 0.16, 0, 1) * intensity
         if fade <= 0.005 then return end
         local scroll = (now * -2.4) % 1000
@@ -4457,6 +4477,7 @@ if CLIENT then
         local hasStream = StreamHazeData and StreamHazeData.untilTime > now
         local ply = LocalPlayer()
         local hotNozzlePos = nil
+        local hotNozzleDirection = nil
         local hotNozzleRatio = 0
 
         if IsValid(ply) and ply:Alive() and not ply:ShouldDrawLocalPlayer() then
@@ -4464,10 +4485,13 @@ if CLIENT then
             local viewModel = ply:GetViewModel()
             if IsValid(activeWeapon) and activeWeapon:GetClass() == "weapon_ash_pistol"
                 and IsValid(viewModel) and CachedMuzzleViewModel == viewModel
-                and CachedMuzzlePosition and now - CachedMuzzleTime <= 0.04 then
+                and CachedMuzzlePosition and CachedMuzzleDirection
+                and CachedMuzzleFrame == FrameNumber()
+                and now - CachedMuzzleTime <= 0.04 then
                 hotNozzleRatio = math.Clamp((activeWeapon:GetAshVisualHeat() - 42) / 58, 0, 1)
                 if hotNozzleRatio > 0.01 then
                     hotNozzlePos = CachedMuzzlePosition
+                    hotNozzleDirection = CachedMuzzleDirection
                 end
             end
         end
@@ -4556,9 +4580,9 @@ if CLIENT then
             render.EndBeam()
         end
 
-        if hotNozzlePos then
-            local viewAngles = ply:EyeAngles()
-            local forward = viewAngles:Forward()
+        if hotNozzlePos and hotNozzleDirection then
+            local viewAngles = hotNozzleDirection:Angle()
+            local forward = hotNozzleDirection
             local right = viewAngles:Right()
             local up = viewAngles:Up()
 
