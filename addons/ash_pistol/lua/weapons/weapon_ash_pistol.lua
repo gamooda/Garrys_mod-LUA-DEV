@@ -811,7 +811,7 @@ function SWEP:PrimaryAttack()
         local shootPos = owner:GetShootPos()
         local aimVec = owner:GetAimVector()
 
-        local maxRange = 280
+        local maxRange = 160
 
         local tr = util.TraceHull({
             start = shootPos,
@@ -854,7 +854,7 @@ function SWEP:PrimaryAttack()
             net.Send(owner)
         end
 
-        local targets = ents.FindInSphere(hitPos, 55)
+        local targets = ents.FindInSphere(hitPos, 30)
 
         if IsValid(tr.Entity) and tr.Entity ~= owner then
             table.insert(targets, tr.Entity)
@@ -3307,7 +3307,7 @@ if CLIENT then
     local StreamLastUpdate = RealTime()
     local StreamFiringUntil = 0
     local StreamAimVector = nil
-    local StreamServerRange = 280
+    local StreamServerRange = 160
     local StreamHazeData = nil
     local StreamImpactLast = 0
     local CachedMuzzlePosition = nil
@@ -3364,7 +3364,7 @@ if CLIENT then
 
     net.Receive("AshPistol_FireStream", function()
         StreamAimVector = net.ReadVector()
-        StreamServerRange = math.Clamp(net.ReadFloat(), 0, 280)
+        StreamServerRange = math.Clamp(net.ReadFloat(), 0, 160)
         local hit = net.ReadBool()
         if hit then
             local hitPos = net.ReadVector()
@@ -4009,7 +4009,7 @@ if CLIENT then
         end
 
         local direction = data.direction:GetNormalized()
-        local endpointDistance = math.Clamp(data.length, 6, 105)
+        local endpointDistance = math.Clamp(data.length, 6, 92)
         local endpoint = data.pos + direction * endpointDistance
         if data.surfaceHit and data.hitPos and data.hitNormal and (data.hitDistance or data.length) < 12 then
             endpoint = data.hitPos + data.hitNormal:GetNormalized() * 2.5
@@ -4029,6 +4029,7 @@ if CLIENT then
         if wind then
             pcall(function()
                 if wind:IsValid() then
+                    wind:SetControlPoint(0, data.pos)
                     wind:SetControlPointOrientation(0, flow, flowAngle:Right(), flowAngle:Up())
                     wind:SetControlPoint(1, endpoint)
                     wind:SetControlPointOrientation(1, flow, flowAngle:Right(), flowAngle:Up())
@@ -4162,7 +4163,7 @@ if CLIENT then
         local endpoint = data.pos + direction * math.Clamp(data.length, 6, 210)
         local visualDistance = math.max((endpoint - nozzlePosition):Dot(direction), 4)
         endpoint = nozzlePosition + direction * visualDistance
-        local startOffset = math.min(8, math.max(visualDistance - 4, 0))
+        local startOffset = math.min(4, math.max(visualDistance - 4, 0))
         local startPosition = nozzlePosition + direction * startOffset
         local orientation = direction:Angle()
         local right = orientation:Right()
@@ -4217,7 +4218,7 @@ if CLIENT then
             LastStreamWeapon = nil
             StreamFiringUntil = 0
             StreamAimVector = nil
-            StreamServerRange = 280
+            StreamServerRange = 160
             StreamHazeData = nil
             SuctionWindData = nil
             SuctionWindIntensity = 0
@@ -4250,7 +4251,7 @@ if CLIENT then
             LastStreamWeapon = nil
             StreamFiringUntil = 0
             StreamAimVector = nil
-            StreamServerRange = 280
+            StreamServerRange = 160
             StreamHazeData = nil
             SuctionWindData = nil
             SuctionWindIntensity = 0
@@ -4562,7 +4563,7 @@ if CLIENT then
             if IsValid(rag) and not ActiveClientEffects[rag] then
                 local ragPos = rag:WorldSpaceCenter()
                 local distToRay = util.DistanceToLine(muzzlePos, hitPos, ragPos)
-                if distToRay < 55 then
+                if distToRay < 26 then
                     local visibilityTrace = util.TraceLine({
                         start = muzzlePos,
                         endpos = ragPos,

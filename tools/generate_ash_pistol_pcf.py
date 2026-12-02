@@ -225,93 +225,88 @@ def heat_systems():
 
 
 
-def vortex_ribbon(name, lane_offset, rate):
-    e = sys(name, "particle/particle_smokegrenade", 180, ([-155, -112, -112], [155, 112, 112]), [220, 237, 247, 190])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 110.0, 3.0))
+def vortex_ribbon(name, lane_offset, rate, radius_min, radius_max, alpha_min, alpha_max, spin_rate, trail_max, speed_min, speed_max, pull):
+    e = sys(name, "trails/smoke", 110, ([-125, -38, -38], [125, 38, 38]), [218, 236, 246, 175])
+    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 1.0))
     next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 0.7, [205.0, -3.0, -3.0], [275.0, 3.0, 3.0]),
-        offset([-0.6, lane_offset[0] - 3.0, lane_offset[1] - 3.0], [0.6, lane_offset[0] + 3.0, lane_offset[1] + 3.0], 1),
-        life(0.56, 0.72), rad(5.8, 9.2), alpha(24, 62),
-        colour([143, 179, 199, 82], [218, 236, 247, 188])
+        initial_sphere(1, 0.0, 0.55, [speed_min, -1.5, -1.5], [speed_max, 1.5, 1.5]),
+        offset([-0.25, lane_offset[0] - 0.32, lane_offset[1] - 0.32], [0.25, lane_offset[0] + 0.32, lane_offset[1] + 0.32], 1),
+        life(0.34, 0.49), rad(radius_min, radius_max), alpha(alpha_min, alpha_max),
+        colour([151, 185, 205, 82], [225, 241, 250, 185])
     ])
     next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion([0.0, 0.0, 0.0], 0.035), spin(0, 65.0, [1.0, 0.0, 0.0]),
-        fade(0.045, 0.82, 0.99), scale(1.0, 0.12)
+        motion([0.0, 0.0, 0.0], 0.025), spin(0, spin_rate, [1.0, 0.0, 0.0]),
+        fade(0.025, 0.82, 0.99), scale(0.86, 0.08)
     ])
-    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 1.8))
+    next(a[2] for a in e.a if a[0] == "forces").append(force(0, pull))
     next(a[2] for a in e.a if a[0] == "emitters").append(emitter(rate))
     return e
 
 
-def vortex_haze():
-    e = sys("ash_vortex_haze", "particle/particle_smokegrenade", 110, ([-155, -118, -118], [155, 118, 118]), [199, 219, 234, 125])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 118.0, 4.0))
+def vortex_core():
+    e = sys("ash_vortex_core", "trails/smoke", 56, ([-125, -20, -20], [125, 20, 20]), [218, 236, 246, 110])
+    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 54.0, 0.8))
     next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 1.0, [132.0, -2.0, -2.0], [182.0, 2.0, 2.0]),
-        offset([-1.0, -15.0, -15.0], [1.0, 15.0, 15.0], 1),
-        life(0.48, 0.68), rad(8.0, 12.5), alpha(10, 27),
-        colour([130, 158, 179, 48], [205, 226, 239, 118])
+        initial_sphere(1, 0.0, 0.3, [185.0, -0.5, -0.5], [235.0, 0.5, 0.5]),
+        offset([-0.15, -0.25, -0.25], [0.15, 0.25, 0.25], 1),
+        life(0.28, 0.36), rad(0.38, 0.62), alpha(18, 44),
+        colour([180, 210, 226, 65], [236, 247, 252, 125])
     ])
     next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion([0.0, 0.0, 0.0], 0.2), fade(0.07, 0.78, 0.99, 0.7), scale(0.82, 1.12)
+        motion([0.0, 0.0, 0.0], 0.025), spin(0, 140.0, [1.0, 0.0, 0.0]),
+        fade(0.02, 0.8, 0.99), scale(0.85, 0.08)
     ])
     next(a[2] for a in e.a if a[0] == "forces").append(force(0, 1.2))
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(15.0))
-    return e
-
-
-def vortex_core():
-    e = sys("ash_vortex_core", "sprites/light_glow02_add", 100, ([-155, -72, -72], [155, 72, 72]), [225, 240, 249, 125])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 70.0, 3.0))
-    next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 0.8, [210.0, -3.0, -3.0], [270.0, 3.0, 3.0]),
-        offset([-0.4, -3.5, -3.5], [0.4, 3.5, 3.5], 1),
-        life(0.42, 0.56), rad(2.8, 4.6), alpha(28, 72),
-        colour([158, 199, 220, 62], [226, 242, 250, 132])
-    ])
-    next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion([0.0, 0.0, 0.0], 0.035), fade(0.035, 0.8, 0.99), scale(1.0, 0.12)
-    ])
-    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 2.0))
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(18.0))
+    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(6.0))
     return e
 
 
 def vortex_systems():
-    a = vortex_ribbon("ash_vortex_ribbon_a", [-8.0, -4.0], 15.0)
-    b = vortex_ribbon("ash_vortex_ribbon_b", [8.0, -4.0], 15.0)
-    c = vortex_ribbon("ash_vortex_ribbon_c", [0.0, 8.0], 15.0)
-    core, haze = vortex_core(), vortex_haze()
-    flow = root("ash_pistol_suction_wind", [a, b, c, core, haze], [[-160, -95, -95], [160, 95, 95]], [220, 237, 247, 190])
+    primary = [
+        vortex_ribbon("ash_vortex_primary_a", [8.0, 0.0], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
+        vortex_ribbon("ash_vortex_primary_b", [2.5, 7.6], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
+        vortex_ribbon("ash_vortex_primary_c", [-6.5, 4.7], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
+        vortex_ribbon("ash_vortex_primary_d", [-6.5, -4.7], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
+        vortex_ribbon("ash_vortex_primary_e", [2.5, -7.6], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35)
+    ]
+    secondary = [
+        vortex_ribbon("ash_vortex_secondary_a", [4.5, 0.0], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95),
+        vortex_ribbon("ash_vortex_secondary_b", [-2.25, 3.9], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95),
+        vortex_ribbon("ash_vortex_secondary_c", [-2.25, -3.9], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95)
+    ]
+    core = vortex_core()
+    ribbons = primary + secondary + [core]
+    flow = root("ash_pistol_suction_wind", ribbons, [[-130, -40, -40], [130, 40, 40]], [218, 236, 246, 175])
     surface, dust = surface_flow(), surface_dust()
     contact = root("ash_pistol_suction_surface", [surface, dust], [[-36, -36, -28], [36, 36, 28]], [220, 238, 251, 255])
-    return [flow, contact, a, b, c, core, haze, surface, dust]
+    return [flow, contact, *ribbons, surface, dust]
 
 def flame_layer(name, material, maximum, rate, trail_max, life_min, life_max, radius_min, radius_max, alpha_min, alpha_max, color_a, color_b, speed_min, speed_max, speed_spread, position_spread, gravity, drag, scale_end):
     e = sys(name, material, maximum, ([-36, -125, -125], [315, 125, 125]), color_b)
     next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 3.0) if trail_max > 0 else renderer())
+    spread = position_spread * 0.38
+    velocity_spread = speed_spread * 0.28
     next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(0, 0.0, 3.2, [speed_min, -speed_spread, -speed_spread], [speed_max, speed_spread, speed_spread]),
-        offset([-0.8, -position_spread, -position_spread], [0.8, position_spread, position_spread], 0),
+        initial_sphere(0, 0.0, 1.0, [speed_min, -velocity_spread, -velocity_spread], [speed_max, velocity_spread, velocity_spread]),
+        offset([-0.25, -spread, -spread], [0.25, spread, spread], 0),
         life(life_min, life_max), rad(radius_min, radius_max), alpha(alpha_min, alpha_max), colour(color_a, color_b)
     ])
     next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion(gravity, drag), fade(0.035, 0.78, 0.99, 0.98), scale(0.96, scale_end)
+        motion(gravity, drag), fade(0.035, 0.78, 0.99, 0.98), scale(0.24, 0.95)
     ])
     next(a[2] for a in e.a if a[0] == "emitters").append(emitter(rate))
     return e
 
 
 def flame_systems():
-    outer_tongues = flame_layer("ash_flame_outer_tongues", "sprites/flamelet1", 230, 170.0, 92.0, 0.52, 0.66, 12.0, 20.0, 185, 255, [255, 48, 2, 245], [255, 190, 72, 255], 320.0, 415.0, 28.0, 5.0, [0.0, 0.0, 12.0], 0.055, 0.08)
-    tongues_b = flame_layer("ash_flame_tongues_b", "sprites/flamelet2", 210, 145.0, 84.0, 0.58, 0.72, 10.0, 17.0, 148, 232, [255, 72, 4, 220], [255, 165, 52, 250], 285.0, 390.0, 52.0, 10.0, [0.0, 0.0, 10.0], 0.065, 0.12)
-    core = flame_layer("ash_flame_core", "sprites/light_glow02_add", 200, 145.0, 72.0, 0.46, 0.58, 8.5, 14.0, 178, 252, [255, 73, 4, 238], [255, 225, 125, 255], 350.0, 450.0, 22.0, 3.0, [0.0, 0.0, 8.0], 0.045, 0.04)
-    white_core = flame_layer("ash_flame_white_core", "sprites/light_glow02_add", 130, 82.0, 54.0, 0.4, 0.52, 4.8, 8.5, 178, 245, [255, 163, 42, 235], [255, 252, 221, 255], 380.0, 500.0, 12.0, 1.5, [0.0, 0.0, 2.0], 0.03, 0.03)
-    sparks = flame_layer("ash_flame_embers", "effects/spark", 110, 42.0, 27.0, 0.32, 0.52, 0.9, 1.8, 165, 255, [255, 43, 2, 245], [255, 220, 118, 255], 280.0, 445.0, 105.0, 18.0, [0.0, 0.0, -95.0], 0.018, 0.015)
-    smoke = flame_layer("ash_flame_smoke", "particle/particle_smokegrenade", 125, 32.0, 0.0, 0.86, 1.22, 15.0, 24.0, 18, 56, [78, 45, 28, 68], [159, 97, 55, 162], 115.0, 175.0, 42.0, 25.0, [0.0, 0.0, 16.0], 0.42, 2.0)
+    outer_tongues = flame_layer("ash_flame_outer_tongues", "sprites/flamelet1", 230, 170.0, 92.0, 0.38, 0.44, 12.0, 20.0, 185, 255, [255, 48, 2, 245], [255, 190, 72, 255], 320.0, 415.0, 8.0, 5.0, [0.0, 0.0, 12.0], 0.055, 0.08)
+    tongues_b = flame_layer("ash_flame_tongues_b", "sprites/flamelet2", 210, 145.0, 84.0, 0.40, 0.46, 10.0, 17.0, 148, 232, [255, 72, 4, 220], [255, 165, 52, 250], 285.0, 390.0, 14.0, 10.0, [0.0, 0.0, 10.0], 0.065, 0.12)
+    core = flame_layer("ash_flame_core", "sprites/light_glow02_add", 200, 145.0, 72.0, 0.36, 0.43, 8.5, 14.0, 178, 252, [255, 73, 4, 238], [255, 225, 125, 255], 350.0, 450.0, 7.0, 3.0, [0.0, 0.0, 8.0], 0.045, 0.04)
+    white_core = flame_layer("ash_flame_white_core", "sprites/light_glow02_add", 130, 82.0, 54.0, 0.31, 0.36, 4.8, 8.5, 178, 245, [255, 163, 42, 235], [255, 252, 221, 255], 380.0, 500.0, 3.0, 1.5, [0.0, 0.0, 2.0], 0.03, 0.03)
+    sparks = flame_layer("ash_flame_embers", "effects/spark", 110, 42.0, 27.0, 0.30, 0.42, 0.9, 1.8, 165, 255, [255, 43, 2, 245], [255, 220, 118, 255], 280.0, 445.0, 48.0, 18.0, [0.0, 0.0, -95.0], 0.018, 0.015)
+    smoke = flame_layer("ash_flame_smoke", "particle/particle_smokegrenade", 125, 32.0, 0.0, 0.65, 0.90, 15.0, 24.0, 18, 56, [78, 45, 28, 68], [159, 97, 55, 162], 115.0, 175.0, 22.0, 25.0, [0.0, 0.0, 16.0], 0.42, 2.0)
     main = root("ash_pistol_flame_stream", [outer_tongues, tongues_b, core, white_core, sparks, smoke], [[-36, -125, -125], [320, 125, 125]], [255, 145, 48, 255])
     return [main, outer_tongues, tongues_b, core, white_core, sparks, smoke]
-
 
 def serialize(definitions):
     root_node = E("untitled", "DmElement")
