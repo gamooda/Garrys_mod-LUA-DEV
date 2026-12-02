@@ -3998,13 +3998,17 @@ if CLIENT then
 
         if not AshSuctionWindPCFReady or not IsValid(anchor) or not attachmentId or attachmentId <= 0
             or not data or not data.pos or not data.direction
-            or data.length < 5 or data.intensity < 0.035 then
+            or data.intensity < 0.035 then
             StopSuctionWindPCF(weapon, false)
             return
         end
 
         local direction = data.direction:GetNormalized()
-        local endpoint = data.pos + direction * math.Clamp(data.length, 5, 105)
+        local endpointDistance = math.Clamp(data.length, 6, 105)
+        local endpoint = data.pos + direction * endpointDistance
+        if data.surfaceHit and data.hitPos and data.hitNormal and (data.hitDistance or data.length) < 12 then
+            endpoint = data.hitPos + data.hitNormal:GetNormalized() * 2.5
+        end
         local flow = -direction
         local flowAngle = flow:Angle()
 
@@ -4307,21 +4311,34 @@ if CLIENT then
         local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep, 2.0) or nil
         local suctionLength = suctionPath and suctionPath.length or 0
 
-        local windTarget = isSucking and (suctionLength > 0.05 or (suctionPath and suctionPath.surfaceHit)) and 1 or 0
-        local windRate = windTarget > SuctionWindIntensity and 4.8 or 2.4
+        local windTarget = isSucking and 1 or 0
+        local windRate = windTarget > SuctionWindIntensity and 5.6 or 2.8
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
+        local windPath = suctionPath or SuctionWindData
+        local reachTarget = suctionLength
+        if suctionPath and suctionPath.surfaceHit then
+            reachTarget = math.max(reachTarget, 9)
+        elseif isSucking and reachTarget <= 0.05 then
+            reachTarget = 14
+        end
+
         if windTarget > 0 then
-            SuctionWindReach = math.min(SuctionWindReach, suctionLength)
-            SuctionWindReach = math.Approach(SuctionWindReach, suctionLength, dt * 150)
+            SuctionWindReach = math.min(SuctionWindReach, reachTarget)
+            SuctionWindReach = math.Approach(SuctionWindReach, reachTarget, dt * 190)
         end
 
         local windLength = math.Clamp(SuctionWindReach, 0, 105)
-        local windPath = suctionPath or SuctionWindData
         if windTarget > 0 or SuctionWindIntensity > 0.01 then
+            local pathLength = windPath and windPath.length or windLength
+            if windTarget > 0 and suctionPath and suctionPath.surfaceHit then
+                pathLength = math.max(pathLength, 9)
+            elseif windTarget > 0 and pathLength <= 0.05 then
+                pathLength = 14
+            end
             local visibleLength = windTarget > 0
-                and math.min(windLength, windPath and windPath.length or windLength)
-                or math.min(windPath and windPath.length or windLength, 105)
+                and math.min(windLength, pathLength)
+                or math.min(pathLength, 105)
 
             SuctionWindData = {
                 pos = muzzlePos,
