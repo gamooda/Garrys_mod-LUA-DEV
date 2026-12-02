@@ -4014,7 +4014,7 @@ if CLIENT then
         if data.surfaceHit and data.hitPos and data.hitNormal and (data.hitDistance or data.length) < 12 then
             endpoint = data.hitPos + data.hitNormal:GetNormalized() * 2.5
         end
-        local flow = -direction
+        local flow = direction
         local flowAngle = flow:Angle()
 
         local wind = EnsureSuctionWindPCF(

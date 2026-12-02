@@ -221,12 +221,12 @@ def heat_systems():
 
 
 
-def wind_stream(name, lane_offset, rate, radius_min, radius_max, alpha_min, alpha_max, trail_max, speed_min, speed_max, pull):
+def wind_stream(name, lane_offset, rate, radius_min, radius_max, alpha_min, alpha_max, trail_max, speed_min, speed_max):
     e = sys(name, "trails/smoke", 90, ([-120, -28, -28], [120, 28, 28]), [218, 236, 246, 165])
     next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 1.0))
     next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 0.4, [speed_min, -0.7, -0.7], [speed_max, 0.7, 0.7]),
-        offset([-0.18, lane_offset[0] - 0.2, lane_offset[1] - 0.2], [0.18, lane_offset[0] + 0.2, lane_offset[1] + 0.2], 1),
+        initial_sphere(0, 0.0, 0.4, [speed_min, -0.7, -0.7], [speed_max, 0.7, 0.7]),
+        offset([-0.18, lane_offset[0] - 0.2, lane_offset[1] - 0.2], [0.18, lane_offset[0] + 0.2, lane_offset[1] + 0.2], 0),
         life(0.31, 0.43), rad(radius_min, radius_max), alpha(alpha_min, alpha_max),
         colour([160, 190, 207, 72], [225, 239, 247, 158])
     ])
@@ -234,16 +234,15 @@ def wind_stream(name, lane_offset, rate, radius_min, radius_max, alpha_min, alph
         motion([0.0, 0.0, 0.0], 0.035),
         fade(0.025, 0.82, 0.99), scale(0.9, 0.1)
     ])
-    next(a[2] for a in e.a if a[0] == "forces").append(force(0, pull))
     next(a[2] for a in e.a if a[0] == "emitters").append(emitter(rate))
     return e
 
 
 def wind_systems():
     streams = [
-        wind_stream("ash_wind_stream_left", [-3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0, 0.65),
-        wind_stream("ash_wind_stream_center", [0.0, 0.0], 20.0, 1.0, 1.55, 30, 68, 82.0, 185.0, 225.0, 0.65),
-        wind_stream("ash_wind_stream_right", [3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0, 0.65)
+        wind_stream("ash_wind_stream_left", [-3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0),
+        wind_stream("ash_wind_stream_center", [0.0, 0.0], 20.0, 1.0, 1.55, 30, 68, 82.0, 185.0, 225.0),
+        wind_stream("ash_wind_stream_right", [3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0)
     ]
     flow = root("ash_pistol_suction_wind", streams, [[-125, -30, -30], [125, 30, 30]], [218, 236, 246, 165])
     surface, dust = surface_flow(), surface_dust()
