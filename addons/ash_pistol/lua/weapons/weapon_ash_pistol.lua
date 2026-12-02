@@ -157,13 +157,12 @@ if SERVER then
         if totalSpace <= 0 then return end
 
         local now = CurTime()
-        if not weapon.AshSuctionWindowStart or now - weapon.AshSuctionWindowStart >= 1 then
-            weapon.AshSuctionWindowStart = now
-            weapon.AshSuctionGranted = 0
-        end
+        local lastUpdate = weapon.AshSuctionLastUpdate or now
+        local elapsed = math.Clamp(now - lastUpdate, 0, 1)
+        weapon.AshSuctionLastUpdate = now
+        weapon.AshSuctionTokens = math.min(40, (weapon.AshSuctionTokens or 40) + elapsed * 40)
 
-        local allowance = math.max(0, 40 - (weapon.AshSuctionGranted or 0))
-        local accepted = math.min(requested, allowance, totalSpace)
+        local accepted = math.min(requested, math.floor(weapon.AshSuctionTokens + 0.0001), totalSpace)
         if accepted <= 0 then return end
 
         local clipGiven = math.min(accepted, math.max(maxClip - currentClip, 0))
@@ -181,7 +180,7 @@ if SERVER then
             weapon:SetClip1(currentClip + clipGiven)
         end
 
-        weapon.AshSuctionGranted = (weapon.AshSuctionGranted or 0) + actuallyGiven
+        weapon.AshSuctionTokens = math.max(0, (weapon.AshSuctionTokens or 0) - actuallyGiven)
     end)
 
     hook.Add("PlayerFootstep", "AshPistol_ServerFootstep", function(ply, pos)
@@ -295,7 +294,12 @@ if SERVER then
 
             if progress >= 0.35 then
                 if target:IsPlayer() and target:Alive() then
-                    target:Kill()
+                    local dmg = DamageInfo()
+                    dmg:SetDamage(math.max(target:Health() + target:Armor() + 1, 1))
+                    dmg:SetDamageType(DMG_DIRECT)
+                    dmg:SetAttacker(IsValid(attacker) and attacker or target)
+                    dmg:SetInflictor(IsValid(weapon) and weapon or target)
+                    target:TakeDamageInfo(dmg)
                 elseif target:IsNPC() and target:Health() > 0 then
                     local dmg = DamageInfo()
                     dmg:SetDamage(math.max(1, target:Health()))
@@ -394,6 +398,8 @@ if SERVER then
         end
 
         ply.IsAshDissolving = false
+        ply.AshBurnHeat = 0
+        ply.AshLastBurnTime = nil
         ply.AshDissolveOriginalColor = nil
         ply.AshDissolveOriginalRenderMode = nil
 
@@ -547,6 +553,11 @@ function SWEP:PrimaryAttack()
                 end
 
                 if visible and IsTargetFlammable(ent) and not ent.IsAshDissolving then
+                    local burnTime = CurTime()
+                    if burnTime - (ent.AshLastBurnTime or 0) > 1.5 then
+                        ent.AshBurnHeat = 0
+                    end
+                    ent.AshLastBurnTime = burnTime
                     ent.AshBurnHeat = (ent.AshBurnHeat or 0) + 1
                     ent.LastAshAttacker = owner
                     ent.LastAshWeapon = self
