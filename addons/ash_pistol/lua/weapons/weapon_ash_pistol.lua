@@ -2604,6 +2604,7 @@ if CLIENT then
     local CachedMuzzlePosition = nil
     local CachedMuzzleViewModel = nil
     local CachedMuzzleTime = 0
+    local LastStreamWeapon = nil
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
     local SuctionWindReach = 0
@@ -2965,15 +2966,11 @@ if CLIENT then
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then
-            SuctionWindData = nil
-            SuctionWindIntensity = 0
-            SuctionWindReach = 0
-            ResetSuction()
-            return
-        end
-
-        local wep = ply:GetActiveWeapon()
-        if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
+            if IsValid(LastStreamWeapon) then
+                LastStreamWeapon:StopFlameSound()
+                LastStreamWeapon:StopSuctionSound()
+            end
+            LastStreamWeapon = nil
             StreamFiringUntil = 0
             StreamAimVector = nil
             StreamServerRange = 280
@@ -2981,14 +2978,54 @@ if CLIENT then
             SuctionWindData = nil
             SuctionWindIntensity = 0
             SuctionWindReach = 0
+            StreamAccum = 0
             StreamAshAccum = 0
             StreamSmokeAccum = 0
+            CachedMuzzlePosition = nil
+            CachedMuzzleViewModel = nil
             ResetSuction()
             if StreamEmitter then
                 StreamEmitter:Finish()
                 StreamEmitter = nil
             end
+            StreamLastUpdate = RealTime()
             return
+        end
+
+        local wep = ply:GetActiveWeapon()
+        if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
+            if IsValid(LastStreamWeapon) then
+                LastStreamWeapon:StopFlameSound()
+                LastStreamWeapon:StopSuctionSound()
+            end
+            LastStreamWeapon = nil
+            StreamFiringUntil = 0
+            StreamAimVector = nil
+            StreamServerRange = 280
+            StreamHazeData = nil
+            SuctionWindData = nil
+            SuctionWindIntensity = 0
+            SuctionWindReach = 0
+            StreamAccum = 0
+            StreamAshAccum = 0
+            StreamSmokeAccum = 0
+            CachedMuzzlePosition = nil
+            CachedMuzzleViewModel = nil
+            ResetSuction()
+            if StreamEmitter then
+                StreamEmitter:Finish()
+                StreamEmitter = nil
+            end
+            StreamLastUpdate = RealTime()
+            return
+        end
+
+        if LastStreamWeapon ~= wep then
+            if IsValid(LastStreamWeapon) then
+                LastStreamWeapon:StopFlameSound()
+                LastStreamWeapon:StopSuctionSound()
+            end
+            LastStreamWeapon = wep
         end
 
         local nowRT = RealTime()
@@ -3553,65 +3590,6 @@ if CLIENT then
         end
 
         DrawSurfaceContact()
-    end)
-
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FlameArc", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox or not StreamHazeData or fireGlowMat:IsError() then return end
-
-        local now = RealTime()
-        local data = StreamHazeData
-        if data.untilTime <= now or (data.bendAmount or 0) <= 0.1 then return end
-
-        local length = math.min(data.length or 0, 210)
-        if length <= 1 then return end
-
-        local fade = math.Clamp((data.untilTime - now) / 0.08, 0, 1)
-        if fade <= 0.01 then return end
-
-        local scroll = (now * -2.8) % 1000
-        render.SetMaterial(fireGlowMat)
-
-        for strand = 1, 3 do
-            local phase = now * (3.2 + strand * 0.35) + strand * math.pi * 0.66
-            render.StartBeam(14)
-
-            for step = 0, 13 do
-                local t = step / 13
-                local distance = t * length
-                local base = GetEffectPathPoint(data, distance)
-                local tangent = GetEffectPathDirection(data, distance)
-                local angle = tangent:Angle()
-                local right = angle:Right()
-                local up = angle:Up()
-                local angleOffset = phase + t * 8.2
-                local radius = 1.5 + math.sin(t * math.pi) * 5 + t * 2
-                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local point = base + radial * radius
-                local width = (2.4 + math.sin(t * math.pi) * 6.2) * (1 - t * 0.25)
-                local alpha = math.floor((35 + math.sin(t * math.pi) * 78) * fade)
-                local tint = strand == 2 and Color(255, 190, 72, alpha) or Color(255, 92, 24, alpha)
-                render.AddBeam(point, width, scroll + t * 2.5 + strand * 0.23, tint)
-            end
-
-            render.EndBeam()
-        end
-
-        render.SetMaterial(emberMat)
-        render.StartBeam(14)
-        for step = 0, 13 do
-            local t = step / 13
-            local distance = t * length
-            local base = GetEffectPathPoint(data, distance)
-            local tangent = GetEffectPathDirection(data, distance)
-            local right = tangent:Angle():Right()
-            local up = tangent:Angle():Up()
-            local phase = now * 4.5 + t * 7
-            local radial = right * math.cos(phase) + up * math.sin(phase)
-            local point = base + radial * (1 + math.sin(t * math.pi) * 2)
-            local alpha = math.floor((58 + math.sin(t * math.pi) * 80) * fade)
-            render.AddBeam(point, 1.2 + math.sin(t * math.pi) * 1.8, scroll + t * 2.5, Color(255, 205, 118, alpha))
-        end
-        render.EndBeam()
     end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_HeatHaze", function(bDrawingDepth, bDrawingSkybox)
