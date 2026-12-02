@@ -4029,6 +4029,7 @@ if CLIENT then
         if wind then
             pcall(function()
                 if wind:IsValid() then
+                    wind:SetControlPointOrientation(0, flow, flowAngle:Right(), flowAngle:Up())
                     wind:SetControlPoint(1, endpoint)
                     wind:SetControlPointOrientation(1, flow, flowAngle:Right(), flowAngle:Up())
                     wind:SetSortOrigin(data.pos)
