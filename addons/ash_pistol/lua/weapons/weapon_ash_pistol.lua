@@ -2552,6 +2552,9 @@ if CLIENT then
     local StreamHazeData = nil
     local StreamImpactLast = 0
     local StreamNozzleContactLast = 0
+    local CachedMuzzlePosition = nil
+    local CachedMuzzleViewModel = nil
+    local CachedMuzzleTime = 0
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
     local SuctionWindReach = 0
@@ -2609,48 +2612,88 @@ if CLIENT then
         StreamFiringUntil = RealTime() + 0.2
     end)
 
+    local function FindViewModelMuzzleAttachment(vm)
+        local preferred = {
+            "muzzle",
+            "muzzle_flash",
+            "muzzleflash",
+            "muzzleflash1"
+        }
+
+        for _, attachmentName in ipairs(preferred) do
+            local attachmentId = vm:LookupAttachment(attachmentName)
+            if attachmentId and attachmentId > 0 then
+                local attachment = vm:GetAttachment(attachmentId)
+                if attachment and attachment.Pos then
+                    return attachment
+                end
+            end
+        end
+
+        local attachments = vm:GetAttachments()
+        if attachments then
+            for _, info in pairs(attachments) do
+                local name = string.lower(info.name or "")
+                if string.find(name, "muzzle", 1, true) or string.find(name, "flash", 1, true) then
+                    local attachmentId = info.id
+                    if attachmentId and attachmentId > 0 then
+                        local attachment = vm:GetAttachment(attachmentId)
+                        if attachment and attachment.Pos then
+                            return attachment
+                        end
+                    end
+                end
+            end
+        end
+
+        return nil
+    end
+
+    hook.Add("PostDrawViewModel", "AshPistol_CacheWorldMuzzle", function(vm, ply, weapon)
+        if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
+        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then
+            CachedMuzzleViewModel = nil
+            CachedMuzzlePosition = nil
+            return
+        end
+
+        local attachment = FindViewModelMuzzleAttachment(vm)
+        if not attachment or not attachment.Pos then return end
+
+        local view = render.GetViewSetup()
+        if not view then return end
+
+        local viewOrigin = view.origin or ply:EyePos()
+        local viewAngles = view.angles or ply:EyeAngles()
+        local viewmodelFov = view.fovviewmodel_unscaled or view.fovviewmodel or 54
+        local worldFov = view.fov_unscaled or view.fov or ply:GetFOV()
+        local viewmodelTangent = math.tan(math.rad(viewmodelFov) * 0.5)
+        local worldTangent = math.tan(math.rad(worldFov) * 0.5)
+
+        if viewmodelTangent <= 0 or worldTangent <= 0 then return end
+
+        local offset = attachment.Pos - viewOrigin
+        local forward = viewAngles:Forward()
+        local right = viewAngles:Right()
+        local up = viewAngles:Up()
+        local ratio = viewmodelTangent / worldTangent
+
+        CachedMuzzlePosition = viewOrigin
+            + forward * offset:Dot(forward)
+            + right * (offset:Dot(right) * ratio)
+            + up * (offset:Dot(up) * ratio)
+
+        CachedMuzzleViewModel = vm
+        CachedMuzzleTime = RealTime()
+    end)
+
     local function GetMuzzlePosition(ply)
         local eyePos = ply:EyePos()
         local vm = ply:GetViewModel()
 
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
-            local preferred = {
-                "muzzle",
-                "muzzle_flash",
-                "muzzleflash",
-                "muzzleflash1"
-            }
-
-            for _, attachmentName in ipairs(preferred) do
-                local attachmentId = vm:LookupAttachment(attachmentName)
-                if attachmentId and attachmentId > 0 then
-                    local attachment = vm:GetAttachment(attachmentId)
-                    if attachment and attachment.Pos then
-                        local distanceSqr = attachment.Pos:DistToSqr(eyePos)
-                        if distanceSqr > 16 and distanceSqr < 10000 then
-                            return attachment.Pos
-                        end
-                    end
-                end
-            end
-
-            local attachments = vm:GetAttachments()
-            if attachments then
-                for _, info in pairs(attachments) do
-                    local name = string.lower(info.name or "")
-                    if string.find(name, "muzzle", 1, true) or string.find(name, "flash", 1, true) then
-                        local attachmentId = info.id
-                        if attachmentId and attachmentId > 0 then
-                            local attachment = vm:GetAttachment(attachmentId)
-                            if attachment and attachment.Pos then
-                                local distanceSqr = attachment.Pos:DistToSqr(eyePos)
-                                if distanceSqr > 16 and distanceSqr < 10000 then
-                                    return attachment.Pos
-                                end
-                            end
-                        end
-                    end
-                end
+            if CachedMuzzleViewModel == vm and CachedMuzzlePosition and RealTime() - CachedMuzzleTime <= 0.15 then
+                return CachedMuzzlePosition
             end
 
             local pos, ang = vm:GetBonePosition(0)
