@@ -340,6 +340,9 @@ def validate(data, expected):
                     raise ValueError("Unknown DMX field type")
     if pos != len(data):
         raise ValueError("Trailing bytes in PCF")
+    roots = [x for x in elements if x[0] == "DmElement"]
+    if len(roots) != 1 or "particleSystemDefinitions" not in roots[0][2]:
+        raise ValueError("Invalid DmElement root or particleSystemDefinitions array")
     systems = [x for x in elements if x[0] == "DmeParticleSystemDefinition"]
     names = {x[1] for x in systems}
     if not set(expected).issubset(names):
