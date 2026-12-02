@@ -945,21 +945,9 @@ function SWEP:Reload()
 
     local reloadStarted = CurTime()
     local duration = 3.35
-    self:DefaultReload(ACT_VM_IDLE)
+    self:DefaultReload(ACT_VM_RELOAD)
 
     local owner = self:GetOwner()
-    if CLIENT and IsValid(owner) then
-        local viewModel = owner:GetViewModel()
-        if IsValid(viewModel) then
-            local idleSequence = viewModel:SelectWeightedSequence(ACT_VM_IDLE)
-            if idleSequence and idleSequence >= 0 then
-                viewModel:ResetSequence(idleSequence)
-                viewModel:SetCycle(0)
-                viewModel:SetPlaybackRate(1)
-            end
-        end
-    end
-
     if IsValid(owner) then
         owner:SetAnimation(PLAYER_RELOAD)
     end
@@ -986,23 +974,26 @@ function SWEP:GetViewModelPosition(pos, ang)
         * (1 - AshReloadEase((progress - 0.84) / 0.16))
     local turn = AshReloadEase((progress - 0.08) / 0.2)
         * (1 - AshReloadEase((progress - 0.78) / 0.16))
-    local openAction = AshReloadPulse(progress, 0.43, 0.055)
-    local sealAction = AshReloadPulse(progress, 0.68, 0.045)
-    local lockAction = AshReloadPulse(progress, 0.81, 0.025)
+    local openAction = AshReloadEase((progress - 0.16) / 0.12)
+        * (1 - AshReloadEase((progress - 0.38) / 0.12))
+    local refillAction = AshReloadEase((progress - 0.36) / 0.12)
+        * (1 - AshReloadEase((progress - 0.64) / 0.12))
+    local sealAction = AshReloadEase((progress - 0.62) / 0.1)
+        * (1 - AshReloadEase((progress - 0.82) / 0.1))
 
     local forward = ang:Forward()
     local right = ang:Right()
     local up = ang:Up()
 
     local position = pos
-        + right * (4.8 * service)
-        + up * (-7.8 * service + 1.25 * openAction - 0.7 * sealAction + 0.45 * lockAction)
-        + forward * (-4.2 * service + 2.1 * openAction - 1.5 * sealAction + 0.9 * lockAction)
+        + right * (4.8 * service + 1.1 * openAction - 1.6 * refillAction + 0.3 * sealAction)
+        + up * (-7.8 * service + 1.4 * openAction - 2.0 * refillAction + 1.0 * sealAction)
+        + forward * (-4.2 * service - 1.2 * openAction + 2.6 * refillAction - 1.8 * sealAction)
 
     local resultAngles = Angle(ang.p, ang.y, ang.r)
-    resultAngles:RotateAroundAxis(right, 9.5 * service - 1.8 * openAction + 2.4 * sealAction)
-    resultAngles:RotateAroundAxis(up, -13 * turn + 2.0 * openAction - 1.2 * sealAction)
-    resultAngles:RotateAroundAxis(forward, -23 * turn + 2.8 * openAction - 2.2 * sealAction + 2.5 * lockAction)
+    resultAngles:RotateAroundAxis(right, 9.5 * service + 4.0 * openAction - 5.0 * refillAction + 2.0 * sealAction)
+    resultAngles:RotateAroundAxis(up, -13 * turn - 6.0 * openAction + 5.0 * refillAction + 3.0 * sealAction)
+    resultAngles:RotateAroundAxis(forward, -23 * turn - 8.0 * openAction + 12.0 * refillAction + 7.0 * sealAction)
 
     return position, resultAngles
 end
