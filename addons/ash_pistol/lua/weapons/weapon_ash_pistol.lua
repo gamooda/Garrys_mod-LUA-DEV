@@ -2703,6 +2703,152 @@ if CLIENT then
         return maxLength
     end
 
+
+    local function GetEffectPathPoint(path, distance)
+        distance = math.max(tonumber(distance) or 0, 0)
+        local pos = path.pos
+        local direction = path.direction
+        local bendDirection = path.bendDirection
+        local bendAmount = path.bendAmount or 0
+
+        if not bendDirection or bendAmount <= 0.01 then
+            return pos + direction * distance
+        end
+
+        local bendStart = path.bendStart or 0
+        local bendSpan = math.max(path.bendSpan or 1, 1)
+        local progress = math.Clamp((distance - bendStart) / bendSpan, 0, 1)
+        local eased = progress * progress * (3 - 2 * progress)
+        local along = Lerp(eased, distance, path.targetAlong or distance)
+        local side = bendAmount * eased
+
+        if progress >= 1 then
+            side = bendAmount + math.max(0, distance - bendStart - bendSpan) * 0.82
+        end
+
+        return pos + direction * along + bendDirection * side
+    end
+
+    local function GetEffectPathDirection(path, distance)
+        local low = math.max(0, distance - 1.5)
+        local high = distance + 1.5
+        local delta = GetEffectPathPoint(path, high) - GetEffectPathPoint(path, low)
+        if delta:LengthSqr() <= 0.001 then return path.direction end
+        return delta:GetNormalized()
+    end
+
+    local function MeasureEffectPath(path, maxLength, ply, weapon)
+        local samples = math.max(12, math.ceil(maxLength / 9))
+        local previous = path.pos
+        local previousDistance = 0
+
+        for step = 1, samples do
+            local distance = maxLength * step / samples
+            local point = GetEffectPathPoint(path, distance)
+            local trace = util.TraceLine({
+                start = previous,
+                endpos = point,
+                filter = {ply, weapon},
+                mask = MASK_SOLID
+            })
+
+            if trace.StartSolid or trace.AllSolid then
+                return previousDistance
+            end
+
+            if trace.Hit then
+                local segmentLength = previous:Distance(point)
+                local fraction = segmentLength > 0.001 and math.Clamp(previous:Distance(trace.HitPos) / segmentLength, 0, 1) or 0
+                return math.max(0, Lerp(fraction, previousDistance, distance) - 1)
+            end
+
+            previous = point
+            previousDistance = distance
+        end
+
+        return maxLength
+    end
+
+    local function BuildEffectPath(startPos, direction, maxLength, ply, weapon)
+        local pathData = {
+            pos = startPos,
+            direction = direction:GetNormalized(),
+            length = maxLength,
+            bendDirection = nil,
+            bendAmount = 0,
+            bendStart = 0,
+            bendSpan = 1,
+            targetAlong = maxLength
+        }
+
+        if maxLength <= 0 then return pathData end
+
+        local straightTrace = util.TraceLine({
+            start = startPos,
+            endpos = startPos + pathData.direction * maxLength,
+            filter = {ply, weapon},
+            mask = MASK_SOLID
+        })
+
+        if straightTrace.StartSolid or straightTrace.AllSolid or not straightTrace.Hit then
+            return pathData
+        end
+
+        local hitDistance = startPos:Distance(straightTrace.HitPos)
+        local normal = straightTrace.HitNormal or -pathData.direction
+        local tangent = pathData.direction - normal * pathData.direction:Dot(normal)
+
+        if tangent:LengthSqr() < 0.01 then
+            local right = pathData.direction:Angle():Right()
+            tangent = right - normal * right:Dot(normal)
+        end
+
+        if tangent:LengthSqr() < 0.01 then
+            local up = Vector(0, 0, 1)
+            tangent = up - normal * up:Dot(normal)
+        end
+
+        if tangent:LengthSqr() < 0.01 then
+            pathData.length = math.max(0, hitDistance - 1)
+            return pathData
+        end
+
+        tangent:Normalize()
+
+        local bendStart = math.max(0, hitDistance - 52)
+        local bendSpan = math.max(14, math.min(54, hitDistance - bendStart + 12))
+        local bendAmount = math.Clamp(40 + (52 - hitDistance) * 0.35, 40, 62)
+        local bestPath = nil
+        local bestLength = math.max(0, hitDistance - 1)
+
+        for sign = 1, -1, -2 do
+            local candidate = {
+                pos = startPos,
+                direction = pathData.direction,
+                length = maxLength,
+                bendDirection = tangent * sign,
+                bendAmount = bendAmount,
+                bendStart = bendStart,
+                bendSpan = bendSpan,
+                targetAlong = math.max(0, hitDistance - 2.5)
+            }
+
+            local clearLength = MeasureEffectPath(candidate, maxLength, ply, weapon)
+            if clearLength > bestLength then
+                bestLength = clearLength
+                bestPath = candidate
+            end
+        end
+
+        if bestPath then
+            bestPath.length = bestLength
+            return bestPath
+        end
+
+        pathData.length = math.max(0, hitDistance - 1)
+        return pathData
+    end
+
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then
@@ -2745,33 +2891,10 @@ if CLIENT then
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
         local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
-        local fireLength = 0
-        if isFiring then
-            fireLength = GetTraceLimitedLength(
-                muzzlePos,
-                aimVec,
-                math.min(StreamServerRange, 210),
-                ply,
-                wep,
-                0,
-                MASK_SOLID,
-                1.5
-            )
-        end
-
-        local suctionLength = 0
-        if isSucking then
-            suctionLength = GetTraceLimitedLength(
-                muzzlePos,
-                aimVec,
-                105,
-                ply,
-                wep,
-                0,
-                MASK_SOLID,
-                1.5
-            )
-        end
+        local firePath = isFiring and BuildEffectPath(muzzlePos, aimVec, math.min(StreamServerRange, 210), ply, wep) or nil
+        local fireLength = firePath and firePath.length or 0
+        local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep) or nil
+        local suctionLength = suctionPath and suctionPath.length or 0
 
         local windTarget = isSucking and suctionLength > 0.05 and 1 or 0
         local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
@@ -2792,7 +2915,12 @@ if CLIENT then
             SuctionWindData = {
                 pos = muzzlePos,
                 direction = aimVec,
-                length = windLength,
+                length = math.min(windLength, suctionPath and suctionPath.length or windLength),
+                bendDirection = suctionPath and suctionPath.bendDirection,
+                bendAmount = suctionPath and suctionPath.bendAmount or 0,
+                bendStart = suctionPath and suctionPath.bendStart or 0,
+                bendSpan = suctionPath and suctionPath.bendSpan or 1,
+                targetAlong = suctionPath and suctionPath.targetAlong or windLength,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
@@ -2815,19 +2943,19 @@ if CLIENT then
             return
         end
 
-        if isSucking and suctionLength > 0.5 then
+        if isSucking and suctionLength > 0.05 then
             SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
             wep:StartSuctionSound()
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
             if suctionLight then
                 suctionLight.pos = muzzlePos
-                suctionLight.r = 190
-                suctionLight.g = 220
+                suctionLight.r = 185
+                suctionLight.g = 225
                 suctionLight.b = 255
-                suctionLight.brightness = 0.52 * SuctionWindIntensity
-                suctionLight.Decay = 850
-                suctionLight.Size = 112
-                suctionLight.DieTime = CurTime() + 0.06
+                suctionLight.brightness = 1.45 * SuctionWindIntensity
+                suctionLight.Decay = 1350
+                suctionLight.Size = 175
+                suctionLight.DieTime = CurTime() + 0.08
             end
         else
             wep:StopSuctionSound()
@@ -2847,6 +2975,19 @@ if CLIENT then
             return
         end
 
+        local throttle = GetGlobalThrottle()
+        local nozzleLight = DynamicLight(ply:EntIndex() + 2048)
+        if nozzleLight then
+            nozzleLight.pos = muzzlePos
+            nozzleLight.r = 255
+            nozzleLight.g = 118
+            nozzleLight.b = 32
+            nozzleLight.brightness = 2.35 * throttle
+            nozzleLight.Decay = 1450
+            nozzleLight.Size = 210
+            nozzleLight.DieTime = CurTime() + 0.08
+        end
+
         if fireLength <= 0.05 then
             StreamHazeData = nil
             wep:StopFlameSound()
@@ -2858,11 +2999,15 @@ if CLIENT then
         end
 
         wep:StartFlameSound()
-        local throttle = GetGlobalThrottle()
         StreamHazeData = {
             pos = muzzlePos,
             direction = aimVec,
             length = fireLength,
+            bendDirection = firePath and firePath.bendDirection,
+            bendAmount = firePath and firePath.bendAmount or 0,
+            bendStart = firePath and firePath.bendStart or 0,
+            bendSpan = firePath and firePath.bendSpan or 1,
+            targetAlong = firePath and firePath.targetAlong or fireLength,
             untilTime = RealTime() + 0.08
         }
 
@@ -2892,19 +3037,19 @@ if CLIENT then
             end
         end
 
-        local dlight = DynamicLight(ply:EntIndex() + 2048)
+        local dlight = DynamicLight(ply:EntIndex() + 2056)
         if dlight then
-            dlight.pos = muzzlePos + aimVec * math.min(36, fireLength * 0.45)
+            dlight.pos = muzzlePos + aimVec * math.min(8, fireLength * 0.15)
             dlight.r = 255
-            dlight.g = math.random(120, 160)
-            dlight.b = 40
-            dlight.brightness = math.Rand(1.2, 1.8) * throttle
-            dlight.Decay = 1000
-            dlight.Size = math.Rand(130, 175)
+            dlight.g = math.random(135, 175)
+            dlight.b = 48
+            dlight.brightness = math.Rand(1.25, 1.65) * throttle
+            dlight.Decay = 1050
+            dlight.Size = math.Rand(115, 155)
             dlight.DieTime = CurTime() + 0.08
         end
 
-        local hitPos = muzzlePos + aimVec * fireLength
+        local hitPos = GetEffectPathPoint(firePath, fireLength)
         for _, rag in ipairs(ents.FindByClass("class C_ClientRagdoll")) do
             if IsValid(rag) and not ActiveClientEffects[rag] then
                 local ragPos = rag:WorldSpaceCenter()
@@ -2945,9 +3090,10 @@ if CLIENT then
 
         for i = 1, ashCount do
             if maxParticleDistance > 8 then
-                local direction = (aimVec + VectorRand() * 0.18):GetNormalized()
                 local ashDistance = math.min(math.Rand(22, 105), maxParticleDistance)
-                local ashPos = muzzlePos + aimVec * ashDistance + VectorRand() * 2
+                local ashDirection = GetEffectPathDirection(firePath, ashDistance)
+                local direction = (ashDirection + VectorRand() * 0.18):GetNormalized()
+                local ashPos = GetEffectPathPoint(firePath, ashDistance) + VectorRand() * 2
                 local ash = StreamEmitter:Add(ashMat, ashPos)
                 if ash then
                     local ashSpeed = math.Rand(82, 135)
@@ -2974,10 +3120,11 @@ if CLIENT then
             if smokeMaxDistance > 8 then
                 local smokeMinDistance = math.min(55, smokeMaxDistance * 0.4)
                 local smokeDistance = math.Rand(smokeMinDistance, smokeMaxDistance)
-                local smoke = StreamEmitter:Add(smokeMat, muzzlePos + aimVec * smokeDistance + VectorRand() * 2)
+                local smokeDirection = GetEffectPathDirection(firePath, smokeDistance)
+                local smoke = StreamEmitter:Add(smokeMat, GetEffectPathPoint(firePath, smokeDistance) + VectorRand() * 2)
                 if smoke then
                     local smokeSpeed = math.Rand(12, 35)
-                    smoke:SetVelocity(aimVec * smokeSpeed + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
+                    smoke:SetVelocity(smokeDirection * smokeSpeed + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
                     smoke:SetDieTime(math.min(math.Rand(1.4, 2.25), math.max(smokeMaxDistance - smokeDistance, 4) / smokeSpeed))
                     smoke:SetStartAlpha(math.Rand(65, 105))
                     smoke:SetEndAlpha(0)
@@ -2998,12 +3145,15 @@ if CLIENT then
         if maxParticleDistance > 3 then
             for i = 1, pCount do
                 local fMat = flameMats[math.random(1, #flameMats)]
-                local particle = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
+                local flameDistance = firePath and firePath.bendAmount > 0 and math.Rand(0, math.min(maxParticleDistance, 46)) or 0
+                local flameDirection = GetEffectPathDirection(firePath, flameDistance)
+                local particle = StreamEmitter:Add(fMat, GetEffectPathPoint(firePath, flameDistance) + VectorRand() * 1.5)
                 if particle then
                     local spread = VectorRand() * 0.045
-                    local direction = (aimVec + spread):GetNormalized()
+                    local direction = (flameDirection + spread):GetNormalized()
                     local speed = math.Rand(380, 490)
-                    local life = math.min(math.Rand(0.26, 0.36), maxParticleDistance / speed)
+                    local remainingDistance = math.max(maxParticleDistance - flameDistance, 3)
+                    local life = math.min(math.Rand(0.26, 0.36), remainingDistance / speed)
 
                     if life > 0.025 then
                         particle:SetVelocity(direction * speed + ply:GetVelocity() * 0.75)
@@ -3026,9 +3176,10 @@ if CLIENT then
 
                 if math.random() > 0.72 then
                     local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
-                    local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * emberDistance)
+                    local emberPathDirection = GetEffectPathDirection(firePath, emberDistance)
+                    local ember = StreamEmitter:Add(emberMat, GetEffectPathPoint(firePath, emberDistance))
                     if ember then
-                        local emberDirection = (aimVec + VectorRand() * 0.08):GetNormalized()
+                        local emberDirection = (emberPathDirection + VectorRand() * 0.08):GetNormalized()
                         local emberSpeed = math.Rand(420, 550)
                         ember:SetVelocity(emberDirection * emberSpeed)
                         ember:SetDieTime(math.min(math.Rand(0.24, 0.42), math.max(maxParticleDistance - emberDistance, 2) / emberSpeed))
