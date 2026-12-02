@@ -3,7 +3,7 @@ AddCSLuaFile()
 SWEP.Base = "weapon_base"
 SWEP.PrintName = "Ashen Dissolver"
 SWEP.Author = "OpenAI"
-SWEP.Instructions = "LMB: spray flames. RMB: draw in ash."
+SWEP.Instructions = "LMB: spray flames. RMB: draw in ash. Watch nozzle heat."
 SWEP.Category = "#spawnmenu.category.other"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
@@ -80,6 +80,17 @@ local MaterialProfiles = {
     glass = {effect = 8, flammable = false}
 }
 
+local MaterialKeywordGroups = {
+    {"glass", {"glass"}},
+    {"metal", {"metal", "steel", "iron", "pipe", "beam", "girder", "armor", "combine", "strider", "gunship", "helicopter", "roller"}},
+    {"stone", {"concrete", "brick", "stone", "rock", "tile", "marble", "granite"}},
+    {"plastic", {"plastic", "rubber", "vinyl"}},
+    {"cloth", {"cloth", "fabric", "carpet", "couch", "sofa", "mattress", "curtain", "paper", "cardboard", "book"}},
+    {"wood", {"wood", "plank", "crate", "chair", "table", "bed", "tree", "fence", "pallet", "palet"}},
+    {"foliage", {"bush", "foliage", "plant", "leaf", "leaves", "hay", "straw"}},
+    {"flesh", {"flesh", "body", "corpse", "ragdoll", "zombie", "headcrab", "antlion"}}
+}
+
 local function GetMaterialReaction(ent)
     if not IsValid(ent) then return "unknown" end
     if ent:IsPlayer() or ent:IsNPC() then return "flesh" end
@@ -107,21 +118,10 @@ local function GetMaterialReaction(ent)
     local material = string.lower(ent:GetMaterial() or "")
     local combined = model .. " " .. material
 
-    local keywordGroups = {
-        glass = {"glass"},
-        metal = {"metal", "steel", "iron", "pipe", "beam", "girder", "armor", "combine", "strider", "gunship", "helicopter", "roller"},
-        stone = {"concrete", "brick", "stone", "rock", "tile", "marble", "granite"},
-        plastic = {"plastic", "rubber", "vinyl"},
-        cloth = {"cloth", "fabric", "carpet", "couch", "sofa", "mattress", "curtain", "paper", "cardboard", "book"},
-        wood = {"wood", "plank", "crate", "chair", "table", "bed", "tree", "fence", "pallet", "palet"},
-        foliage = {"bush", "foliage", "plant", "leaf", "leaves", "hay", "straw"},
-        flesh = {"flesh", "body", "corpse", "ragdoll", "zombie", "headcrab", "antlion"}
-    }
-
-    for reaction, words in pairs(keywordGroups) do
-        for _, word in ipairs(words) do
+    for _, group in ipairs(MaterialKeywordGroups) do
+        for _, word in ipairs(group[2]) do
             if string.find(combined, word, 1, true) then
-                return reaction
+                return group[1]
             end
         end
     end
