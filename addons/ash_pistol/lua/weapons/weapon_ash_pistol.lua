@@ -4148,21 +4148,36 @@ if CLIENT then
         end
 
         local direction = data.direction:GetNormalized()
+        local nozzlePosition = data.pos
+
+        if not isViewModel then
+            local ok, attachment = pcall(function()
+                return anchor:GetAttachment(attachmentId)
+            end)
+            if ok and attachment and attachment.Pos then
+                nozzlePosition = attachment.Pos
+            end
+        end
+
         local endpoint = data.pos + direction * math.Clamp(data.length, 6, 210)
+        local visualDistance = math.max((endpoint - nozzlePosition):Dot(direction), 4)
+        endpoint = nozzlePosition + direction * visualDistance
+        local startOffset = math.min(8, math.max(visualDistance - 4, 0))
+        local startPosition = nozzlePosition + direction * startOffset
         local orientation = direction:Angle()
         local right = orientation:Right()
         local up = orientation:Up()
 
         pcall(function()
             if current:IsValid() then
+                current:SetControlPoint(0, startPosition)
                 current:SetControlPointOrientation(0, direction, right, up)
                 current:SetControlPoint(1, endpoint)
                 current:SetControlPointOrientation(1, direction, right, up)
-                current:SetSortOrigin(data.pos)
+                current:SetSortOrigin(startPosition)
             end
         end)
     end
-
     local function SpawnReloadSteam(emitter, position, direction, ply, count)
         if not emitter then return end
 
