@@ -2738,7 +2738,7 @@ if CLIENT then
     end
 
     local function MeasureEffectPath(path, maxLength, ply, weapon)
-        local samples = math.max(8, math.ceil(maxLength / 15))
+        local samples = math.max(8, math.ceil(maxLength / 24))
         local previous = path.pos
         local previousDistance = 0
 
