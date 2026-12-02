@@ -3352,8 +3352,7 @@ if CLIENT then
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
         if not CachedMuzzlePosition or not CachedMuzzleDirection
             or CachedMuzzleViewModel ~= ply:GetViewModel()
-            or CachedMuzzleFrame ~= FrameNumber()
-            or RealTime() - CachedMuzzleTime > 0.04 then return end
+            or RealTime() - CachedMuzzleTime > 0.06 then return end
 
         weapon:DrawAshHeatIndicator(CachedMuzzlePosition, CachedMuzzleDirection)
     end)
@@ -4502,8 +4501,7 @@ if CLIENT then
             if IsValid(activeWeapon) and activeWeapon:GetClass() == "weapon_ash_pistol"
                 and IsValid(viewModel) and CachedMuzzleViewModel == viewModel
                 and CachedMuzzlePosition and CachedMuzzleDirection
-                and CachedMuzzleFrame == FrameNumber()
-                and now - CachedMuzzleTime <= 0.04 then
+                and now - CachedMuzzleTime <= 0.06 then
                 hotNozzleRatio = math.Clamp((activeWeapon:GetAshVisualHeat() - 42) / 58, 0, 1)
                 if hotNozzleRatio > 0.01 then
                     hotNozzlePos = CachedMuzzlePosition
