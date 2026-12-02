@@ -2862,28 +2862,6 @@ if CLIENT then
         return eyePos
     end
 
-    local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask, safetyMargin)
-        maxLength = math.max(tonumber(maxLength) or 0, 0)
-        if maxLength <= 0 then return 0 end
-
-        local trace = util.TraceLine({
-            start = startPos,
-            endpos = startPos + direction * maxLength,
-            filter = {ply, weapon},
-            mask = mask or MASK_SHOT
-        })
-
-        if trace.StartSolid or trace.AllSolid then return 0 end
-        if trace.Hit then
-            local hitDistance = startPos:Distance(trace.HitPos)
-            local margin = math.min(math.max(0, safetyMargin or 0.6), hitDistance * 0.1)
-            return math.Clamp(hitDistance - margin, 0, maxLength)
-        end
-
-        return maxLength
-    end
-
-
     local function GetEffectPathPoint(path, distance)
         distance = math.Clamp(tonumber(distance) or 0, 0, math.max(path.length or 0, 0))
         return path.pos + path.direction * distance
@@ -2904,16 +2882,10 @@ if CLIENT then
             pos = startPos,
             direction = direction,
             length = maxLength,
-            bendDirection = nil,
-            bendAmount = 0,
-            bendStart = 0,
-            bendSpan = 1,
-            targetAlong = maxLength,
             surfaceHit = false,
             hitPos = nil,
             hitNormal = nil,
-            hitDistance = maxLength,
-            blockedStart = false
+            hitDistance = maxLength
         }
 
         if maxLength <= 0 then
@@ -2962,7 +2934,6 @@ if CLIENT then
 
             if not recovered then
                 pathData.length = 0
-                pathData.blockedStart = true
                 return pathData
             end
         end
@@ -3091,11 +3062,6 @@ if CLIENT then
                 pos = suctionPath and muzzlePos or (windPath and windPath.pos or muzzlePos),
                 direction = suctionPath and aimVec or (windPath and windPath.direction or aimVec),
                 length = math.min(windLength, windPath and windPath.length or windLength),
-                bendDirection = windPath and windPath.bendDirection,
-                bendAmount = windPath and windPath.bendAmount or 0,
-                bendStart = windPath and windPath.bendStart or 0,
-                bendSpan = windPath and windPath.bendSpan or 1,
-                targetAlong = windPath and windPath.targetAlong or windLength,
                 surfaceHit = windPath and windPath.surfaceHit or false,
                 hitPos = windPath and windPath.hitPos,
                 hitNormal = windPath and windPath.hitNormal,
@@ -3228,11 +3194,6 @@ if CLIENT then
             pos = muzzlePos,
             direction = aimVec,
             length = fireLength,
-            bendDirection = nil,
-            bendAmount = 0,
-            bendStart = 0,
-            bendSpan = 1,
-            targetAlong = fireLength,
             surfaceHit = firePath and firePath.surfaceHit or false,
             hitPos = firePath and firePath.hitPos,
             hitNormal = firePath and firePath.hitNormal,
@@ -3374,7 +3335,7 @@ if CLIENT then
         if maxParticleDistance > 3 then
             for i = 1, pCount do
                 local fMat = flameMats[math.random(1, #flameMats)]
-                local flameDistance = firePath and firePath.bendAmount > 0 and math.Rand(0, math.min(maxParticleDistance, 46)) or 0
+                local flameDistance = 0
                 local flameDirection = GetEffectPathDirection(firePath, flameDistance)
                 local particle = StreamEmitter:Add(fMat, GetEffectPathPoint(firePath, flameDistance) + VectorRand() * 1.5)
                 if particle then
@@ -3686,7 +3647,6 @@ if CLIENT then
         end
 
         if hasStream and (StreamHazeData.length or 0) > 0.5 then
-            local pos = StreamHazeData.pos
             local direction = StreamHazeData.direction
             local right = direction:Angle():Right()
             local up = direction:Angle():Up()
