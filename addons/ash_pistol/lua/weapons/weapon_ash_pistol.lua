@@ -2551,6 +2551,7 @@ if CLIENT then
     local StreamServerRange = 280
     local StreamHazeData = nil
     local StreamImpactLast = 0
+    local StreamNozzleContactLast = 0
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
     local SuctionWindReach = 0
@@ -3030,13 +3031,38 @@ if CLIENT then
         if fireLength <= 0.05 then
             if firePath and firePath.surfaceHit then
                 wep:StartFlameSound()
+
+                if not StreamEmitter then
+                    StreamEmitter = ParticleEmitter(muzzlePos, false)
+                else
+                    StreamEmitter:SetPos(muzzlePos)
+                end
+
+                if nowRT - StreamNozzleContactLast >= 0.045 then
+                    StreamNozzleContactLast = nowRT
+                    local contactFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * 0.25)
+                    if contactFlame then
+                        contactFlame:SetVelocity(aimVec * 34 + ply:GetVelocity() * 0.2 + VectorRand() * 5)
+                        contactFlame:SetDieTime(0.065)
+                        contactFlame:SetStartAlpha(225)
+                        contactFlame:SetEndAlpha(0)
+                        contactFlame:SetStartSize(2.8)
+                        contactFlame:SetEndSize(0)
+                        contactFlame:SetRoll(math.Rand(0, 360))
+                        contactFlame:SetRollDelta(math.Rand(-4, 4))
+                        contactFlame:SetColor(255, math.random(145, 205), math.random(55, 105))
+                        contactFlame:SetGravity(Vector(0, 0, 18))
+                        contactFlame:SetAirResistance(75)
+                        contactFlame:SetCollide(true)
+                    end
+                end
             else
                 StreamHazeData = nil
                 wep:StopFlameSound()
-            end
-            if StreamEmitter then
-                StreamEmitter:Finish()
-                StreamEmitter = nil
+                if StreamEmitter then
+                    StreamEmitter:Finish()
+                    StreamEmitter = nil
+                end
             end
             return
         end
