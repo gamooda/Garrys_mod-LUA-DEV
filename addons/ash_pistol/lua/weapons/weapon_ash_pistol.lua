@@ -69,6 +69,66 @@ local NonFlammableKeywords = {
     "armor", "combine", "strider", "gunship", "helicopter", "roller"
 }
 
+local MaterialProfiles = {
+    wood = {effect = 1, heat = 1.6, threshold = 1.0, duration = 0.88, damage = 4},
+    cloth = {effect = 2, heat = 2.0, threshold = 0.9, duration = 0.72, damage = 4},
+    plastic = {effect = 3, heat = 1.0, threshold = 1.55, duration = 1.35, damage = 3},
+    flesh = {effect = 4, heat = 1.9, threshold = 1.0, duration = 1.0, damage = 5},
+    foliage = {effect = 5, heat = 2.1, threshold = 0.9, duration = 0.78, damage = 4},
+    metal = {effect = 6, flammable = false},
+    stone = {effect = 7, flammable = false},
+    glass = {effect = 8, flammable = false}
+}
+
+local function GetMaterialReaction(ent)
+    if not IsValid(ent) then return "unknown" end
+    if ent:IsPlayer() or ent:IsNPC() then return "flesh" end
+
+    local class = ent:GetClass()
+    if class == "prop_ragdoll" or class == "class C_ClientRagdoll" or class == "class C_HL2MPRagdoll" then
+        return "flesh"
+    end
+
+    if class ~= "prop_physics" and class ~= "prop_physics_multiplayer" and class ~= "prop_dynamic" then
+        return "unknown"
+    end
+
+    local matType = ent:GetMaterialType()
+    if matType == MAT_METAL then return "metal" end
+    if matType == MAT_GLASS then return "glass" end
+    if matType == MAT_CONCRETE or matType == MAT_TILE then return "stone" end
+    if matType == MAT_FLESH or matType == MAT_BLOODYFLESH or matType == MAT_ALIENFLESH or matType == MAT_ANTLION then return "flesh" end
+    if matType == MAT_WOOD then return "wood" end
+    if matType == MAT_CLOTH or matType == MAT_PAPER or matType == MAT_CARDBOARD then return "cloth" end
+    if matType == MAT_PLASTIC then return "plastic" end
+    if matType == MAT_FOLIAGE or matType == MAT_GRASS or matType == MAT_DIRT then return "foliage" end
+
+    local model = string.lower(ent:GetModel() or "")
+    local material = string.lower(ent:GetMaterial() or "")
+    local combined = model .. " " .. material
+
+    local keywordGroups = {
+        glass = {"glass"},
+        metal = {"metal", "steel", "iron", "pipe", "beam", "girder", "armor", "combine", "strider", "gunship", "helicopter", "roller"},
+        stone = {"concrete", "brick", "stone", "rock", "tile", "marble", "granite"},
+        plastic = {"plastic", "rubber", "vinyl"},
+        cloth = {"cloth", "fabric", "carpet", "couch", "sofa", "mattress", "curtain", "paper", "cardboard", "book"},
+        wood = {"wood", "plank", "crate", "chair", "table", "bed", "tree", "fence", "pallet", "palet"},
+        foliage = {"bush", "foliage", "plant", "leaf", "leaves", "hay", "straw"},
+        flesh = {"flesh", "body", "corpse", "ragdoll", "zombie", "headcrab", "antlion"}
+    }
+
+    for reaction, words in pairs(keywordGroups) do
+        for _, word in ipairs(words) do
+            if string.find(combined, word, 1, true) then
+                return reaction
+            end
+        end
+    end
+
+    return "unknown"
+end
+
 local function IsTargetFlammable(ent)
     if not IsValid(ent) then return false end
     if ent:IsPlayer() or ent:IsNPC() then return true end
@@ -112,15 +172,28 @@ end
 
 local function ComputeBurnDuration(ent)
     if not IsValid(ent) then return 2.5 end
+
+    local profile = MaterialProfiles[GetMaterialReaction(ent)] or MaterialProfiles.wood
+    local multiplier = profile.duration or 1
+
     if ent:IsPlayer() or ent:IsNPC() or ent:GetClass() == "prop_ragdoll" or ent:GetClass() == "class C_ClientRagdoll" or ent:GetClass() == "class C_HL2MPRagdoll" then
-        return 3.4
+        return 3.4 * multiplier
     end
 
     local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
     local size = maxs - mins
     local area = 2 * (size.x * size.y + size.x * size.z + size.y * size.z)
     local scale = math.Clamp(area / 6000, 0.35, 2.5)
-    return math.Clamp(1.1 + scale * 1.6, 1.1, 5.5)
+    return math.Clamp((1.1 + scale * 1.6) * multiplier, 0.9, 7.5)
+end
+
+local function GetRequiredAshHeat(ent, profile)
+    local required = 2
+    if IsValid(ent) and ent:GetClass() == "prop_physics" then
+        local area = (ent:OBBMaxs() - ent:OBBMins()):Length()
+        required = math.Clamp(math.floor(area / 35), 2, 6)
+    end
+    return math.max(2, math.ceil(required * ((profile and profile.threshold) or 1)))
 end
 
 if SERVER then
@@ -130,6 +203,9 @@ if SERVER then
     util.AddNetworkString("AshPistol_FootstepKick")
     util.AddNetworkString("AshPistol_FireStream")
     util.AddNetworkString("AshPistol_SuckAsh")
+    util.AddNetworkString("AshPistol_MaterialHit")
+    util.AddNetworkString("AshPistol_AshCloud")
+    util.AddNetworkString("AshPistol_AshCloudIgnite")
 
     net.Receive("AshPistol_SuckAsh", function(_, ply)
         local requested = net.ReadUInt(4)
@@ -197,6 +273,48 @@ if SERVER then
     end)
 
     local ActiveBurnTimers = {}
+    local ActiveAshClouds = {}
+    local NextAshCloudId = 0
+
+    local function CreateAshCloud(pos, attacker, weapon, source)
+        if not pos then return end
+
+        local cloudPos = Vector(pos.x, pos.y, pos.z)
+        if IsValid(source) then
+            local ground = util.TraceLine({
+                start = cloudPos + Vector(0, 0, 30),
+                endpos = cloudPos - Vector(0, 0, 110),
+                filter = source,
+                mask = MASK_SOLID
+            })
+            if ground.Hit and not ground.HitSky then
+                cloudPos = ground.HitPos + ground.HitNormal * 7
+            end
+        end
+
+        NextAshCloudId = NextAshCloudId % 65535 + 1
+        local cloud = {
+            id = NextAshCloudId,
+            pos = cloudPos,
+            radius = 88,
+            expires = CurTime() + 8.5,
+            attacker = attacker,
+            weapon = weapon,
+            source = source
+        }
+
+        ActiveAshClouds[#ActiveAshClouds + 1] = cloud
+        while #ActiveAshClouds > 24 do
+            table.remove(ActiveAshClouds, 1)
+        end
+
+        net.Start("AshPistol_AshCloud")
+        net.WriteUInt(cloud.id, 16)
+        net.WriteVector(cloud.pos)
+        net.WriteUInt(cloud.radius, 8)
+        net.WriteFloat(8.5)
+        net.SendPVS(cloud.pos)
+    end
 
     local function ZeroRagdollVelocity(ragdoll)
         if not IsValid(ragdoll) then return end
@@ -314,6 +432,7 @@ if SERVER then
                 timer.Remove(timerName)
                 ActiveBurnTimers[target] = nil
                 if IsValid(target) then
+                    CreateAshCloud(target:WorldSpaceCenter(), attacker, weapon, target)
                     if target:IsPlayer() then
                         target:SetColor(originalColor)
                         target:SetRenderMode(originalRenderMode)
@@ -326,6 +445,109 @@ if SERVER then
                 end
             end
         end)
+    end
+
+    local function IgniteAshCloud(cloud)
+        if not cloud or cloud.ignited then return end
+        cloud.ignited = true
+
+        local pos = cloud.pos
+        local attacker = IsValid(cloud.attacker) and cloud.attacker or game.GetWorld()
+        local inflictor = IsValid(cloud.weapon) and cloud.weapon or attacker
+        local radius = 148
+
+        net.Start("AshPistol_AshCloudIgnite")
+        net.WriteUInt(cloud.id, 16)
+        net.WriteVector(pos)
+        net.WriteUInt(radius, 8)
+        net.SendPVS(pos)
+
+        sound.Play("ambient/explosions/explode_4.wav", pos, 78, 96, 0.72)
+        util.ScreenShake(pos, 3.2, 8, 0.38, radius + 80)
+
+        for _, ent in ipairs(ents.FindInSphere(pos, radius)) do
+            if IsValid(ent) and ent ~= attacker and ent ~= inflictor and ent ~= cloud.source then
+                local center = ent:WorldSpaceCenter()
+                local distance = center:Distance(pos)
+                if distance <= radius then
+                    local filter = {attacker, inflictor, ent}
+                    local visibility = util.TraceLine({
+                        start = pos,
+                        endpos = center,
+                        filter = filter,
+                        mask = MASK_SHOT
+                    })
+
+                    if not visibility.Hit then
+                        local falloff = 1 - distance / radius
+                        local baseDamage = ent:IsPlayer() and 36 or ent:IsNPC() and 46 or 24
+                        local damage = math.max(1, baseDamage * falloff)
+                        local dmg = DamageInfo()
+                        dmg:SetDamage(damage)
+                        dmg:SetDamageType(bit.bor(DMG_BLAST, DMG_BURN))
+                        dmg:SetAttacker(attacker)
+                        dmg:SetInflictor(inflictor)
+                        dmg:SetDamagePosition(center)
+                        dmg:SetDamageForce((center - pos):GetNormalized() * damage * 65)
+                        ent:TakeDamageInfo(dmg)
+
+                        local phys = ent:GetPhysicsObject()
+                        if IsValid(phys) then
+                            phys:ApplyForceCenter((center - pos):GetNormalized() * math.Clamp(damage * 55, 350, 3200))
+                        end
+
+                        if ent:GetClass() == "prop_physics" and IsTargetFlammable(ent) and not ent.IsAshDissolving then
+                            local profile = MaterialProfiles[GetMaterialReaction(ent)] or MaterialProfiles.wood
+                            ent.AshBurnHeat = (ent.AshBurnHeat or 0) + (profile.heat or 1.5) * 1.4
+                            ent.AshLastBurnTime = CurTime()
+                            ent.LastAshAttacker = attacker
+                            ent.LastAshWeapon = inflictor
+                            if ent.AshBurnHeat >= GetRequiredAshHeat(ent, profile) then
+                                StartAshDissolve(ent, attacker, inflictor, 0)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function TryIgniteAshClouds(owner, weapon, startPos, direction, maxRange)
+        local now = CurTime()
+
+        for i = #ActiveAshClouds, 1, -1 do
+            local cloud = ActiveAshClouds[i]
+            if not cloud or cloud.expires <= now then
+                table.remove(ActiveAshClouds, i)
+            else
+                local offset = cloud.pos - startPos
+                local along = offset:Dot(direction)
+                if along > 0 and along <= maxRange then
+                    local closest = startPos + direction * along
+                    if closest:DistToSqr(cloud.pos) <= cloud.radius * cloud.radius then
+                        local filter = {owner, weapon}
+                        if IsValid(cloud.source) then
+                            filter[#filter + 1] = cloud.source
+                        end
+
+                        local visibility = util.TraceLine({
+                            start = startPos,
+                            endpos = cloud.pos,
+                            filter = filter,
+                            mask = MASK_SHOT
+                        })
+
+                        if not visibility.Hit then
+                            table.remove(ActiveAshClouds, i)
+                            IgniteAshCloud(cloud)
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+
+        return false
     end
 
     hook.Add("CreateEntityRagdoll", "AshPistol_TransferToRagdoll", function(ownerEnt, ragdoll)
@@ -453,13 +675,43 @@ end
 function SWEP:Think()
     self:UpdateAshInputMode()
 
-    if self.AshReloadingUntil and CurTime() >= self.AshReloadingUntil then
+    local now = CurTime()
+    if self.AshReloadingUntil and now >= self.AshReloadingUntil then
         self.AshReloadingUntil = nil
+    end
+
+    if SERVER then
+        local lastThink = self.AshHeatLastThink or now
+        local dt = math.Clamp(now - lastThink, 0, 0.25)
+        self.AshHeatLastThink = now
+
+        local owner = self:GetOwner()
+        local overheated = now < (self.AshOverheatedUntil or 0)
+        local firing = IsValid(owner) and owner:Alive() and owner:KeyDown(IN_ATTACK)
+            and self.AshInputMode == "fire" and self:Clip1() > 0 and not self.AshReloadingUntil
+
+        if not firing or overheated then
+            local coolingRate = overheated and 29 or 21
+            self.AshNozzleHeat = math.max(0, (self.AshNozzleHeat or 0) - dt * coolingRate)
+        end
+
+        if now >= (self.AshHeatNextSync or 0) then
+            self.AshHeatNextSync = now + 0.08
+            self:SetNW2Float("AshPistol_Heat", self.AshNozzleHeat or 0)
+            self:SetNW2Float("AshPistol_OverheatedUntil", self.AshOverheatedUntil or 0)
+        end
     end
 end
 
 function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
+    if SERVER then
+        self.AshNozzleHeat = 0
+        self.AshOverheatedUntil = 0
+        self.AshHeatLastThink = CurTime()
+        self:SetNW2Float("AshPistol_Heat", 0)
+        self:SetNW2Float("AshPistol_OverheatedUntil", 0)
+    end
 end
 
 function SWEP:Precache()
@@ -487,10 +739,29 @@ function SWEP:PrimaryAttack()
         return
     end
 
+    local overheatUntil = SERVER and (self.AshOverheatedUntil or 0) or self:GetNW2Float("AshPistol_OverheatedUntil", 0)
+    if CurTime() < overheatUntil then
+        self:SetNextPrimaryFire(overheatUntil)
+        return
+    end
+
     if not self:CanPrimaryAttack() then return end
 
     self:SetNextPrimaryFire(CurTime() + self.Primary.Delay)
     self:TakePrimaryAmmo(1)
+
+    if SERVER then
+        self.AshNozzleHeat = math.min(100, (self.AshNozzleHeat or 0) + 2)
+        if self.AshNozzleHeat >= 100 then
+            self.AshOverheatedUntil = CurTime() + 2.8
+            self:SetNW2Float("AshPistol_Heat", 100)
+            self:SetNW2Float("AshPistol_OverheatedUntil", self.AshOverheatedUntil)
+            local owner = self:GetOwner()
+            if IsValid(owner) then
+                owner:EmitSound("ambient/gas/steam2.wav", 68, 92, 0.68, CHAN_WEAPON)
+            end
+        end
+    end
 
     if CLIENT then
         self:StartFlameSound()
@@ -516,6 +787,21 @@ function SWEP:PrimaryAttack()
 
         local hitPos = tr.HitPos
         local streamLength = maxRange
+
+        TryIgniteAshClouds(owner, self, shootPos, aimVec, maxRange)
+
+        if IsValid(tr.Entity) and tr.Entity ~= owner then
+            local reaction = GetMaterialReaction(tr.Entity)
+            local profile = MaterialProfiles[reaction]
+            if profile and profile.effect and CurTime() >= (tr.Entity.AshNextMaterialEffect or 0) then
+                tr.Entity.AshNextMaterialEffect = CurTime() + 0.12
+                net.Start("AshPistol_MaterialHit")
+                net.WriteVector(tr.HitPos)
+                net.WriteVector(tr.HitNormal)
+                net.WriteUInt(profile.effect, 4)
+                net.SendPVS(tr.HitPos)
+            end
+        end
 
         if owner:IsPlayer() then
             net.Start("AshPistol_FireStream")
@@ -553,12 +839,13 @@ function SWEP:PrimaryAttack()
                 end
 
                 if visible and IsTargetFlammable(ent) and not ent.IsAshDissolving then
+                    local profile = MaterialProfiles[GetMaterialReaction(ent)] or MaterialProfiles.wood
                     local burnTime = CurTime()
                     if burnTime - (ent.AshLastBurnTime or 0) > 1.5 then
                         ent.AshBurnHeat = 0
                     end
                     ent.AshLastBurnTime = burnTime
-                    ent.AshBurnHeat = (ent.AshBurnHeat or 0) + 1
+                    ent.AshBurnHeat = (ent.AshBurnHeat or 0) + (profile.heat or 1.5)
                     ent.LastAshAttacker = owner
                     ent.LastAshWeapon = self
 
@@ -568,18 +855,14 @@ function SWEP:PrimaryAttack()
 
                     if ent:IsNPC() or ent:IsPlayer() then
                         local dmg = DamageInfo()
-                        dmg:SetDamage(4)
+                        dmg:SetDamage(profile.damage or 4)
                         dmg:SetAttacker(owner)
                         dmg:SetInflictor(self)
                         dmg:SetDamageType(DMG_BURN)
                         ent:TakeDamageInfo(dmg)
                     end
 
-                    local requiredHeat = 2
-                    if ent:GetClass() == "prop_physics" then
-                        local area = (ent:OBBMaxs() - ent:OBBMins()):Length()
-                        requiredHeat = math.Clamp(math.floor(area / 35), 2, 6)
-                    end
+                    local requiredHeat = GetRequiredAshHeat(ent, profile)
 
                     if ent.AshBurnHeat >= requiredHeat and self.StartAshDissolveServer then
                         self.StartAshDissolveServer(ent, owner, self, 0)
@@ -649,6 +932,7 @@ end
 function SWEP:Holster()
     self.AshInputMode = nil
     self.AshReloadingUntil = nil
+    self.AshHeatLastThink = CurTime()
     if CLIENT then
         self:StopFlameSound()
         self:StopSuctionSound()
