@@ -138,6 +138,7 @@ if SERVER then
 
         local weapon = ply:GetActiveWeapon()
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+        if weapon:UpdateAshInputMode() ~= "suction" then return end
 
         local maxClip = math.max(weapon.Primary.ClipSize or 0, 0)
         local currentClip = math.max(weapon:Clip1(), 0)
@@ -365,6 +366,44 @@ end
 
 
 
+function SWEP:UpdateAshInputMode()
+    local owner = self:GetOwner()
+    if not IsValid(owner) then
+        self.AshInputMode = nil
+        return nil
+    end
+
+    local fireDown = owner:KeyDown(IN_ATTACK)
+    local suctionDown = owner:KeyDown(IN_ATTACK2)
+
+    if not fireDown and not suctionDown then
+        self.AshInputMode = nil
+        return nil
+    end
+
+    if not self.AshInputMode then
+        if owner:KeyPressed(IN_ATTACK) then
+            self.AshInputMode = "fire"
+        elseif owner:KeyPressed(IN_ATTACK2) then
+            self.AshInputMode = "suction"
+        elseif fireDown then
+            self.AshInputMode = "fire"
+        else
+            self.AshInputMode = "suction"
+        end
+    end
+
+    return self.AshInputMode
+end
+
+function SWEP:Think()
+    self:UpdateAshInputMode()
+
+    if self.AshReloadingUntil and CurTime() >= self.AshReloadingUntil then
+        self.AshReloadingUntil = nil
+    end
+end
+
 function SWEP:Initialize()
     self:SetHoldType(self.HoldType)
 end
@@ -384,6 +423,16 @@ function SWEP:CanPrimaryAttack()
 end
 
 function SWEP:PrimaryAttack()
+    if self:UpdateAshInputMode() == "suction" then
+        self:SetNextPrimaryFire(CurTime() + self.Primary.Delay)
+        return
+    end
+
+    if self.AshReloadingUntil and CurTime() < self.AshReloadingUntil then
+        self:SetNextPrimaryFire(self.AshReloadingUntil)
+        return
+    end
+
     if not self:CanPrimaryAttack() then return end
 
     self:SetNextPrimaryFire(CurTime() + self.Primary.Delay)
@@ -402,18 +451,27 @@ function SWEP:PrimaryAttack()
 
         local maxRange = 280
 
-        local tr = util.TraceLine({
+        local tr = util.TraceHull({
             start = shootPos,
             endpos = shootPos + aimVec * maxRange,
+            mins = Vector(-3, -3, -3),
+            maxs = Vector(3, 3, 3),
             filter = owner,
             mask = MASK_SHOT
         })
 
         local hitPos = tr.HitPos
+        local streamLength = maxRange
+        if tr.StartSolid or tr.AllSolid then
+            streamLength = 0
+        elseif tr.Hit then
+            streamLength = math.Clamp(shootPos:Distance(hitPos) - 12, 0, maxRange)
+        end
 
         if owner:IsPlayer() then
             net.Start("AshPistol_FireStream")
             net.WriteVector(aimVec)
+            net.WriteFloat(streamLength)
             net.WriteBool(tr.Hit and not tr.HitSky)
             if tr.Hit and not tr.HitSky then
                 net.WriteVector(hitPos)
@@ -433,7 +491,19 @@ function SWEP:PrimaryAttack()
             if IsValid(ent) and ent ~= owner and not processed[ent] then
                 processed[ent] = true
 
-                if IsTargetFlammable(ent) and not ent.IsAshDissolving then
+                local visible = true
+                if ent ~= tr.Entity then
+                    local visibilityTrace = util.TraceLine({
+                        start = shootPos,
+                        endpos = ent:WorldSpaceCenter(),
+                        filter = owner,
+                        mask = MASK_SHOT
+                    })
+                    visible = not visibilityTrace.StartSolid
+                        and (not visibilityTrace.Hit or visibilityTrace.Entity == ent)
+                end
+
+                if visible and IsTargetFlammable(ent) and not ent.IsAshDissolving then
                     ent.AshBurnHeat = (ent.AshBurnHeat or 0) + 1
                     ent.LastAshAttacker = owner
                     ent.LastAshWeapon = self
@@ -467,20 +537,52 @@ function SWEP:PrimaryAttack()
 end
 
 function SWEP:SecondaryAttack()
+    local mode = self:UpdateAshInputMode()
     self:SetNextSecondaryFire(CurTime() + self.Secondary.Delay)
+    if mode == "fire" then return end
 end
 
 function SWEP:Reload()
-    if self:Clip1() < self.Primary.ClipSize and self:Ammo1() > 0 then
-        if CLIENT then
-            self:StopFlameSound()
-        end
-        self:DefaultReload(ACT_VM_RELOAD)
-        self:EmitSound(self.Sounds.Reload)
+    if self.AshReloadingUntil and CurTime() < self.AshReloadingUntil then return end
+    if self:Clip1() >= self.Primary.ClipSize or self:Ammo1() <= 0 then return end
+
+    if CLIENT then
+        self:StopFlameSound()
+        self:StopSuctionSound()
     end
+
+    self:DefaultReload(ACT_VM_RELOAD)
+
+    local duration = 2.4
+
+    if CLIENT then
+        local owner = self:GetOwner()
+        local viewModel = IsValid(owner) and owner:GetViewModel() or nil
+        if IsValid(viewModel) then
+            local sequence = viewModel:LookupSequence("IR_reload")
+            if sequence < 0 then
+                sequence = viewModel:LookupSequence("@IR_reload")
+            end
+
+            if sequence >= 0 then
+                viewModel:ResetSequence(sequence)
+                viewModel:SetCycle(0)
+                viewModel:SetPlaybackRate(1)
+                duration = math.max(duration, viewModel:SequenceDuration())
+            end
+        end
+    end
+
+    local nextFire = math.max(self:GetNextPrimaryFire(), CurTime() + duration)
+    self.AshReloadingUntil = nextFire
+    self:SetNextPrimaryFire(nextFire)
+    self:SetNextSecondaryFire(nextFire)
+    self:EmitSound(self.Sounds.Reload)
 end
 
 function SWEP:Holster()
+    self.AshInputMode = nil
+    self.AshReloadingUntil = nil
     if CLIENT then
         self:StopFlameSound()
         self:StopSuctionSound()
@@ -2217,8 +2319,22 @@ if CLIENT then
                     record.deathTime = math.max(record.deathTime, now + 0.9)
                     local delta = targetPos - particlePos
                     local distance = delta:Length()
+                    local blocked = false
 
-                    if distance <= 18 then
+                    if distance > 18 then
+                        local visibilityTrace = util.TraceLine({
+                            start = particlePos + Vector(0, 0, 1),
+                            endpos = targetPos,
+                            filter = {ply, weapon},
+                            mask = MASK_SOLID
+                        })
+                        blocked = visibilityTrace.StartSolid or visibilityTrace.Hit
+                    end
+
+                    if blocked then
+                        RestoreSuctionParticle(record)
+                        table.remove(SuctionActiveRecords, i)
+                    elseif distance <= 18 then
                         pcall(function()
                             record.particle:SetDieTime(0.01)
                         end)
@@ -2323,15 +2439,24 @@ if CLIENT then
                                     end
 
                                     if forwardDot > -0.72 then
-                                        record.sucking = true
-                                        record.suckStarted = now
-                                        record.suckPhase = math.Rand(0, math.pi * 2)
-                                        record.lastKick = now
-                                        SuctionActiveRecords[#SuctionActiveRecords + 1] = record
-                                        started = started + 1
-                                        active = active + 1
-                                        if started >= startBudget or active >= 20 then
-                                            return
+                                        local visibilityTrace = util.TraceLine({
+                                            start = particlePos + Vector(0, 0, 1),
+                                            endpos = targetPos,
+                                            filter = {ply, weapon},
+                                            mask = MASK_SOLID
+                                        })
+
+                                        if not visibilityTrace.StartSolid and not visibilityTrace.Hit then
+                                            record.sucking = true
+                                            record.suckStarted = now
+                                            record.suckPhase = math.Rand(0, math.pi * 2)
+                                            record.lastKick = now
+                                            SuctionActiveRecords[#SuctionActiveRecords + 1] = record
+                                            started = started + 1
+                                            active = active + 1
+                                            if started >= startBudget or active >= 20 then
+                                                return
+                                            end
                                         end
                                     end
                                 end
