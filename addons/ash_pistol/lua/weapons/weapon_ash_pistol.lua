@@ -4149,11 +4149,14 @@ if CLIENT then
         local direction = data.direction:GetNormalized()
         local endpoint = data.pos + direction * math.Clamp(data.length, 6, 210)
         local orientation = direction:Angle()
+        local right = orientation:Right()
+        local up = orientation:Up()
 
         pcall(function()
             if current:IsValid() then
+                current:SetControlPointOrientation(0, direction, right, up)
                 current:SetControlPoint(1, endpoint)
-                current:SetControlPointOrientation(1, direction, orientation:Right(), orientation:Up())
+                current:SetControlPointOrientation(1, direction, right, up)
                 current:SetSortOrigin(data.pos)
             end
         end)
