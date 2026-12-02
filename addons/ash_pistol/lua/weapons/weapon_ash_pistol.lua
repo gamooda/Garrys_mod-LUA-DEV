@@ -397,8 +397,7 @@ if SERVER then
             local charB = Lerp(charProgress, originalColor.b, math.min(originalColor.b, 38))
 
             local fadeProgress = math.Clamp((progress - 0.82) / 0.18, 0, 1)
-            fadeProgress = fadeProgress * fadeProgress * (3 - 2 * fadeProgress)
-            local alpha = Lerp(fadeProgress, originalColor.a, 0)
+            fadeProgress = fadeProgress * fadeProgress * (3 - 2 * fadeProgress)            local alpha = Lerp(fadeProgress, originalColor.a, 0)
 
             target:SetColor(Color(charR, charG, charB, alpha))
 
@@ -797,8 +796,7 @@ function SWEP:PrimaryAttack()
                     end)
                 end
             end
-        end
-    end
+        end    end
 
     if CLIENT then
         self:StartFlameSound()
@@ -937,7 +935,7 @@ function SWEP:Reload()
     end
 
     local reloadStarted = CurTime()
-    local duration = 3.35
+    local duration = 4.15
     if not self:DefaultReload(ACT_VM_RELOAD) then return end
 
     local owner = self:GetOwner()
@@ -949,9 +947,13 @@ function SWEP:Reload()
     self.AshReloadStartedAt = reloadStarted
     self.AshReloadDuration = nextFire - reloadStarted
     self.AshReloadingUntil = nextFire
+    self.AshReloadSoundStage = 0
+    self.AshReloadNextParticle = 0
+    self.AshReloadVented = false
+    self.AshReloadSealed = false
     self:SetNextPrimaryFire(nextFire)
     self:SetNextSecondaryFire(nextFire)
-    self:EmitSound(self.Sounds.Reload)
+    self:EmitSound(self.Sounds.Reload, 60, 92, 0.42)
 end
 
 function SWEP:GetViewModelPosition(pos, ang)
@@ -959,34 +961,37 @@ function SWEP:GetViewModelPosition(pos, ang)
         return pos, ang
     end
 
-    local duration = math.max(self.AshReloadDuration or 3.35, 0.1)
+    local duration = math.max(self.AshReloadDuration or 4.15, 0.1)
     local progress = math.Clamp((CurTime() - self.AshReloadStartedAt) / duration, 0, 1)
     if progress >= 1 then return pos, ang end
 
-    local service = AshReloadEase(progress / 0.15)
+    local lower = AshReloadEase(progress / 0.11)
         * (1 - AshReloadEase((progress - 0.84) / 0.16))
-    local turn = AshReloadEase((progress - 0.08) / 0.2)
-        * (1 - AshReloadEase((progress - 0.78) / 0.16))
-    local openAction = AshReloadEase((progress - 0.16) / 0.12)
-        * (1 - AshReloadEase((progress - 0.38) / 0.12))
-    local refillAction = AshReloadEase((progress - 0.36) / 0.12)
-        * (1 - AshReloadEase((progress - 0.64) / 0.12))
-    local sealAction = AshReloadEase((progress - 0.62) / 0.1)
-        * (1 - AshReloadEase((progress - 0.82) / 0.1))
+    local turn = AshReloadEase((progress - 0.06) / 0.16)
+        * (1 - AshReloadEase((progress - 0.78) / 0.15))
+    local unlock = AshReloadEase((progress - 0.16) / 0.09)
+        * (1 - AshReloadEase((progress - 0.3) / 0.08))
+    local drawCell = AshReloadEase((progress - 0.27) / 0.1)
+        * (1 - AshReloadEase((progress - 0.41) / 0.09))
+    local refill = AshReloadEase((progress - 0.39) / 0.13)
+        * (1 - AshReloadEase((progress - 0.67) / 0.11))
+    local lock = AshReloadEase((progress - 0.66) / 0.09)
+        * (1 - AshReloadEase((progress - 0.79) / 0.09))
 
     local forward = ang:Forward()
     local right = ang:Right()
     local up = ang:Up()
+    local vibration = math.sin(CurTime() * 29) * 0.22 * refill
 
     local position = pos
-        + right * (4.8 * service + 1.1 * openAction - 1.6 * refillAction + 0.3 * sealAction)
-        + up * (-7.8 * service + 1.4 * openAction - 2.0 * refillAction + 1.0 * sealAction)
-        + forward * (-4.2 * service - 1.2 * openAction + 2.6 * refillAction - 1.8 * sealAction)
+        + right * (7.2 * lower + 2.8 * unlock - 4.4 * drawCell + 1.1 * refill)
+        + up * (-10.5 * lower + 1.8 * unlock - 2.0 * drawCell + vibration + 1.4 * lock)
+        + forward * (-4.5 * lower - 2.2 * unlock + 2.6 * drawCell + 2.4 * refill - 1.6 * lock)
 
     local resultAngles = Angle(ang.p, ang.y, ang.r)
-    resultAngles:RotateAroundAxis(right, 9.5 * service + 4.0 * openAction - 5.0 * refillAction + 2.0 * sealAction)
-    resultAngles:RotateAroundAxis(up, -13 * turn - 6.0 * openAction + 5.0 * refillAction + 3.0 * sealAction)
-    resultAngles:RotateAroundAxis(forward, -23 * turn - 8.0 * openAction + 12.0 * refillAction + 7.0 * sealAction)
+    resultAngles:RotateAroundAxis(right, 13 * lower + 7 * unlock - 8 * drawCell - 3 * refill)
+    resultAngles:RotateAroundAxis(up, -17 * turn - 7 * unlock + 8 * drawCell + 4 * refill)
+    resultAngles:RotateAroundAxis(forward, 32 * turn + 10 * unlock - 17 * drawCell + 8 * refill - 8 * lock)
 
     return position, resultAngles
 end
@@ -996,11 +1001,16 @@ function SWEP:Holster()
     self.AshReloadingUntil = nil
     self.AshReloadStartedAt = nil
     self.AshReloadDuration = nil
-    self.AshHeatLastThink = CurTime()
+    self.AshReloadSoundStage = nil
     if CLIENT then
         self:StopFlameSound()
         self:StopSuctionSound()
+        if self.AshReloadEmitter then
+            self.AshReloadEmitter:Finish()
+            self.AshReloadEmitter = nil
+        end
     end
+    self.AshHeatLastThink = CurTime()
     return true
 end
 
@@ -1015,6 +1025,10 @@ function SWEP:OnRemove()
     if CLIENT then
         self:StopFlameSound()
         self:StopSuctionSound()
+        if self.AshReloadEmitter then
+            self.AshReloadEmitter:Finish()
+            self.AshReloadEmitter = nil
+        end
         if IsValid(self.AshWorldModel) then
             self.AshWorldModel:Remove()
             self.AshWorldModel = nil
@@ -1198,7 +1212,6 @@ if CLIENT then
         local t = (fps - minFps) / (120 - minFps)
         return math.Clamp(0.1 + t * 0.9, 0.1, 1.0)
     end
-
     local function GetGlobalThrottle()
         local now = RealTime()
         local dt = now - ThrottleEMA.lastUpdate
@@ -1597,8 +1610,7 @@ if CLIENT then
                         end
                     end
                 end
-            end
-        end
+            end        end
 
         ent.AshSamplePoints = points
     end
@@ -1997,8 +2009,7 @@ if CLIENT then
                 end
             end
         else
-            local groundTrace = util.TraceLine({
-                start = fallbackPos + Vector(0, 0, 20),
+            local groundTrace = util.TraceLine({                start = fallbackPos + Vector(0, 0, 20),
                 endpos = fallbackPos - Vector(0, 0, 200),
                 mask = MASK_SOLID_BRUSHONLY
             })
@@ -2074,7 +2085,7 @@ if CLIENT then
                 end
             end
 
-            samplePool = BuildCollisionSurfacePool(ent, 32)
+            samplePool = BuildCollisionSurfacePool(ent, 96)
             if samplePool and #samplePool > 0 then
                 sampleMode = 3
             elseif contourSampleMode == "phys" and contourPhysicsMeshData then
@@ -2238,11 +2249,15 @@ if CLIENT then
         if skeletonPoints then state.lastSkeleton = skeletonPoints end
 
         if nowRT >= (state.nextContourSampleTime or 0) then
-            local sampleLimit = 48
-            local sampleSpacing = math.Clamp(state.sizeScale * 5.5, 3.5, 8)
+            local sampleLimit = state.isCharacter and 48 or 72
+            local propDiagonal = (state.lastMaxs - state.lastMins):Length()
+            local sampleSpacing = state.isCharacter
+                and math.Clamp(state.sizeScale * 5.5, 3.5, 8)
+                or math.Clamp(propDiagonal * 0.026, 0.55, 2.4)
             local sampleSpacingSqr = sampleSpacing * sampleSpacing
+            local sampleBatch = state.isCharacter and 3 or 5
 
-            for i = 1, 3 do
+            for i = 1, sampleBatch do
                 if #state.finalAshSamples >= sampleLimit then break end
 
                 local samplePos = SampleAshContourPoint(
@@ -2286,7 +2301,7 @@ if CLIENT then
 
         local fireIntensity = math.Clamp(1 - math.max(0, (progress - 0.3) / 0.7), 0, 1)
 
-        local groundInterval = (state.isCharacter and 0.48 or 0.55) / math.max(0.4, throttle * 1.0)
+        local groundInterval = (state.isCharacter and 0.48 or 0.32) / math.max(0.4, throttle * 1.0)
         if nowRT - state.lastGroundSpawnTime >= groundInterval then
             state.lastGroundSpawnTime = nowRT
 
@@ -2397,8 +2412,7 @@ if CLIENT then
 
         local activeAnchors = {}
         for i = 1, #(state.firePattern or {}) do
-            local anchor = state.firePattern[i]
-            if progress >= anchor.activation then
+            local anchor = state.firePattern[i]            if progress >= anchor.activation then
                 activeAnchors[#activeAnchors + 1] = anchor
             end
         end
@@ -2797,8 +2811,7 @@ if CLIENT then
                 table.remove(SuctionActiveRecords, i)
             else
                 local particlePos
-                local ok = pcall(function()
-                    particlePos = record.particle:GetPos()
+                local ok = pcall(function()                    particlePos = record.particle:GetPos()
                 end)
 
                 if not ok or not particlePos then
@@ -3197,8 +3210,7 @@ if CLIENT then
         end
 
         if reaction == 3 then
-            for i = 1, 2 do
-                local smoke = emitter:Add(smokeMat, pos + normal * 2)
+            for i = 1, 2 do                local smoke = emitter:Add(smokeMat, pos + normal * 2)
                 if smoke then
                     smoke:SetVelocity(normal * math.Rand(12, 28) + Vector(0, 0, math.Rand(12, 25)))
                     smoke:SetDieTime(math.Rand(0.65, 1.0))
@@ -3598,7 +3610,6 @@ if CLIENT then
     local function GetEffectPathDirection(path, distance)
         return path.direction
     end
-
     local function BuildEffectPath(startPos, direction, maxLength, ply, weapon, effectRadius)
         direction = direction:GetNormalized()
         local radius = math.max(tonumber(effectRadius) or 1.5, 0.5)
@@ -3685,6 +3696,32 @@ if CLIENT then
         return pathData
     end
 
+    local function SpawnReloadSteam(emitter, position, direction, ply, count)
+        if not emitter then return end
+
+        for i = 1, count do
+            local steam = emitter:Add(smokeMat, position + direction * -math.Rand(1, 4) + VectorRand() * 2)
+            if steam then
+                steam:SetVelocity(
+                    direction * -math.Rand(8, 18)
+                    + Vector(0, 0, math.Rand(10, 19))
+                    + ply:GetVelocity() * 0.06
+                    + VectorRand() * 4
+                )
+                steam:SetDieTime(math.Rand(0.65, 1.0))
+                steam:SetStartAlpha(math.Rand(55, 85))
+                steam:SetEndAlpha(0)
+                steam:SetStartSize(math.Rand(3, 5))
+                steam:SetEndSize(math.Rand(17, 26))
+                steam:SetRoll(math.Rand(0, 360))
+                steam:SetRollDelta(math.Rand(-1.5, 1.5))
+                steam:SetColor(174, 166, 151)
+                steam:SetGravity(Vector(0, 0, -4))
+                steam:SetAirResistance(24)
+            end
+        end
+    end
+
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then
@@ -3766,11 +3803,95 @@ if CLIENT then
         local rawMuzzlePos = GetMuzzlePosition(ply)
         local muzzlePos = GetClearMuzzlePosition(ply, wep, rawMuzzlePos, aimVec)
         local nozzleLightPos = GetNozzleLightPosition(ply, rawMuzzlePos)
+        local reloadProgress = isReloading
+            and math.Clamp((CurTime() - (wep.AshReloadStartedAt or CurTime())) / math.max(wep.AshReloadDuration or 4.15, 0.1), 0, 1)
+            or 0
+        local reloadFill = isReloading
+            and AshReloadEase((reloadProgress - 0.34) / 0.12) * (1 - AshReloadEase((reloadProgress - 0.68) / 0.1))
+            or 0
+
+        if isReloading then
+            local reloadEmitter = wep.AshReloadEmitter
+            if not reloadEmitter then
+                reloadEmitter = ParticleEmitter(muzzlePos, false)
+                wep.AshReloadEmitter = reloadEmitter
+            end
+
+            if reloadEmitter then
+                reloadEmitter:SetPos(muzzlePos)
+
+                if reloadProgress >= 0.18 and (wep.AshReloadSoundStage or 0) < 1 then
+                    wep:EmitSound("buttons/lever7.wav", 55, 96, 0.42)
+                    wep.AshReloadSoundStage = 1
+                end
+
+                if reloadProgress >= 0.39 and (wep.AshReloadSoundStage or 0) < 2 then
+                    wep:EmitSound("ambient/machines/steamrelease1.wav", 54, 105, 0.32)
+                    wep.AshReloadSoundStage = 2
+                end
+
+                if reloadProgress >= 0.72 and (wep.AshReloadSoundStage or 0) < 3 then
+                    wep:EmitSound("buttons/lever8.wav", 55, 108, 0.42)
+                    wep.AshReloadSoundStage = 3
+                end
+
+                if reloadProgress >= 0.23 and not wep.AshReloadVented then
+                    SpawnReloadSteam(reloadEmitter, muzzlePos, aimVec, ply, 4)
+                    wep.AshReloadVented = true
+                end
+
+                if reloadFill > 0.05 and nowRT >= (wep.AshReloadNextParticle or 0) then
+                    wep.AshReloadNextParticle = nowRT + 0.026
+                    local startPos = muzzlePos + VectorRand() * math.Rand(7, 14) + aimVec * math.Rand(-2, 4)
+                    local inward = muzzlePos - startPos
+                    if inward:LengthSqr() < 0.001 then inward = -aimVec end
+                    inward:Normalize()
+
+                    local tangent = aimVec:Cross(inward)
+                    if tangent:LengthSqr() > 0.001 then
+                        tangent:Normalize()
+                    else
+                        tangent = Vector(0, 0, 1)
+                    end
+
+                    local mote = reloadEmitter:Add(emberMat, startPos)
+                    if mote then
+                        mote:SetVelocity(
+                            inward * math.Rand(26, 42)
+                            + tangent * math.Rand(-10, 10)
+                            + Vector(0, 0, math.Rand(-2, 5))
+                            + ply:GetVelocity() * 0.08
+                        )
+                        mote:SetDieTime(math.Rand(0.28, 0.46))
+                        mote:SetStartAlpha(math.Rand(170, 225))
+                        mote:SetEndAlpha(0)
+                        mote:SetStartSize(math.Rand(1.7, 2.5))
+                        mote:SetEndSize(0.1)
+                        mote:SetRoll(math.Rand(0, 360))
+                        mote:SetRollDelta(math.Rand(-3, 3))
+                        mote:SetColor(255, math.random(125, 175), math.random(42, 72))
+                        mote:SetGravity(Vector(0, 0, 0))
+                        mote:SetAirResistance(16)
+                    end
+                end
+
+                if reloadProgress >= 0.74 and not wep.AshReloadSealed then
+                    SpawnReloadSteam(reloadEmitter, muzzlePos, aimVec, ply, 5)
+                    wep.AshReloadSealed = true
+                end
+            end
+        elseif wep.AshReloadEmitter then
+            wep.AshReloadEmitter:Finish()
+            wep.AshReloadEmitter = nil
+            wep.AshReloadSoundStage = nil
+        end
+
         local nozzleHeat = wep:GetAshVisualHeat()
         local heatRatio = math.Clamp((nozzleHeat - 30) / 70, 0, 1)
         heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
 
-        local lightTarget = isFiring and 1 or isSuctionHeld and 0.78 or heatRatio * 0.22
+        local reloadGlow = reloadFill * (0.32 + math.sin(nowRT * 9) * 0.12)
+        local lightTarget = math.max(isFiring and 1 or isSuctionHeld and 0.78 or heatRatio * 0.22, reloadGlow)
         local lightCurrent = wep.AshNozzleLight or 0
         local lightSpeed = lightTarget > lightCurrent and 22 or 12
         wep.AshNozzleLight = Lerp(1 - math.exp(-dt * lightSpeed), lightCurrent, lightTarget)
@@ -3780,11 +3901,11 @@ if CLIENT then
             if nozzleLight then
                 nozzleLight.pos = nozzleLightPos
                 nozzleLight.r = isSuctionHeld and 180 or 255
-                nozzleLight.g = isSuctionHeld and 222 or (isFiring and 126 or 82)
-                nozzleLight.b = isSuctionHeld and 255 or (isFiring and 42 or 24)
-                nozzleLight.brightness = wep.AshNozzleLight * (isFiring and 2.25 or isSuctionHeld and 1.55 or 0.55)
+                nozzleLight.g = isSuctionHeld and 222 or (isFiring and 126 or reloadFill > 0.01 and 164 or 82)
+                nozzleLight.b = isSuctionHeld and 255 or (isFiring and 42 or reloadFill > 0.01 and 54 or 24)
+                nozzleLight.brightness = wep.AshNozzleLight * (isFiring and 2.25 or isSuctionHeld and 1.55 or reloadFill > 0.01 and 1.1 or 0.55)
                 nozzleLight.Decay = 1250
-                nozzleLight.Size = (isFiring and 190 or isSuctionHeld and 165 or 56 + heatRatio * 48) * math.max(wep.AshNozzleLight, 0.2)
+                nozzleLight.Size = (isFiring and 190 or isSuctionHeld and 165 or reloadFill > 0.01 and 112 or 56 + heatRatio * 48) * math.max(wep.AshNozzleLight, 0.2)
                 nozzleLight.DieTime = CurTime() + 0.075
             end
         end
@@ -3820,7 +3941,7 @@ if CLIENT then
         local suctionLength = suctionPath and suctionPath.length or 0
 
         local windTarget = isSucking and (suctionLength > 0.05 or (suctionPath and suctionPath.surfaceHit)) and 1 or 0
-        local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
+        local windRate = windTarget > SuctionWindIntensity and 4.8 or 24
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
         if windTarget > 0 then
@@ -3831,21 +3952,18 @@ if CLIENT then
         local windLength = math.Clamp(SuctionWindReach, 0, 105)
         local windPath = suctionPath or SuctionWindData
         if windTarget > 0 or SuctionWindIntensity > 0.01 then
-            local visibleLength
-            if windTarget > 0 then
-                visibleLength = math.min(windLength, windPath and windPath.length or windLength)
-            else
-                visibleLength = windPath and windPath.length or windLength
-            end
+            local visibleLength = windTarget > 0
+                and math.min(windLength, windPath and windPath.length or windLength)
+                or math.min(windPath and windPath.length or windLength, 105)
 
             SuctionWindData = {
-                pos = suctionPath and muzzlePos or (windPath and windPath.pos or muzzlePos),
-                direction = suctionPath and aimVec or (windPath and windPath.direction or aimVec),
+                pos = muzzlePos,
+                direction = aimVec,
                 length = visibleLength,
-                surfaceHit = windPath and windPath.surfaceHit or false,
-                hitPos = windPath and windPath.hitPos,
-                hitNormal = windPath and windPath.hitNormal,
-                hitDistance = windPath and windPath.hitDistance,
+                surfaceHit = windTarget > 0 and windPath and windPath.surfaceHit or false,
+                hitPos = windTarget > 0 and windPath and windPath.hitPos or nil,
+                hitNormal = windTarget > 0 and windPath and windPath.hitNormal or nil,
+                hitDistance = windTarget > 0 and windPath and windPath.hitDistance or nil,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
@@ -3998,7 +4116,6 @@ if CLIENT then
                         filter = {ply, wep, rag},
                         mask = MASK_SHOT
                     })
-
                     if not visibilityTrace.StartSolid and not visibilityTrace.Hit then
                         rag.ClientBurnHeat = (rag.ClientBurnHeat or 0) + FrameTime() * 4
                         if rag.ClientBurnHeat >= 1.0 then
@@ -4397,8 +4514,7 @@ if CLIENT then
                 render.StartBeam(3)
                     render.AddBeam(base, 3, scroll, Color(255, 255, 255, 0))
                     render.AddBeam(base + normal * (waveLength * 0.48) + tangent * 5, waveWidth, scroll + 1, Color(255, 255, 255, 118))
-                    render.AddBeam(base + normal * waveLength + tangent * 9, 2, scroll + 2, Color(255, 255, 255, 0))
-                render.EndBeam()
+                    render.AddBeam(base + normal * waveLength + tangent * 9, 2, scroll + 2, Color(255, 255, 255, 0))                render.EndBeam()
 
                 render.StartBeam(3)
                     render.AddBeam(base + tangent * 8, 2, scroll + 2, Color(255, 255, 255, 0))
