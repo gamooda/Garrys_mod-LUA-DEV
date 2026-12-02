@@ -2798,7 +2798,7 @@ if CLIENT then
             return
         end
 
-        if isSucking and suctionLength > 2 then
+        if isSucking and suctionLength > 0.5 then
             SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
             wep:StartSuctionSound()
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
@@ -2830,7 +2830,7 @@ if CLIENT then
             return
         end
 
-        if fireLength <= 2 then
+        if fireLength <= 0.5 then
             StreamHazeData = nil
             wep:StopFlameSound()
             if StreamEmitter then
@@ -2853,6 +2853,26 @@ if CLIENT then
             StreamEmitter = ParticleEmitter(muzzlePos, false)
         else
             StreamEmitter:SetPos(muzzlePos)
+        end
+
+        if fireLength < 14 then
+            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * math.min(1, fireLength * 0.15))
+            if shortFlame then
+                local shortSpeed = math.max(4, math.min(85, fireLength * 4))
+                shortFlame:SetVelocity(aimVec * shortSpeed + ply:GetVelocity() * 0.2)
+                shortFlame:SetDieTime(math.Clamp(fireLength / (shortSpeed * 2), 0.025, 0.1))
+                shortFlame:SetStartAlpha(210)
+                shortFlame:SetEndAlpha(0)
+                shortFlame:SetStartSize(math.min(2.3, math.max(0.45, fireLength * 0.16)))
+                shortFlame:SetEndSize(0)
+                shortFlame:SetRoll(math.Rand(0, 360))
+                shortFlame:SetRollDelta(math.Rand(-5, 5))
+                shortFlame:SetColor(255, math.random(145, 205), math.random(55, 105))
+                shortFlame:SetGravity(Vector(0, 0, 24))
+                shortFlame:SetAirResistance(75)
+                shortFlame:SetCollide(true)
+                shortFlame:SetBounce(0.03)
+            end
         end
 
         local dlight = DynamicLight(ply:EntIndex() + 2048)
@@ -2904,7 +2924,7 @@ if CLIENT then
         local smokeCount = math.floor(StreamSmokeAccum)
         StreamSmokeAccum = StreamSmokeAccum - smokeCount
 
-        local maxParticleDistance = math.max(fireLength - 8, 0)
+        local maxParticleDistance = math.max(fireLength - 3, 0)
 
         for i = 1, ashCount do
             if maxParticleDistance > 8 then
@@ -3210,7 +3230,7 @@ if CLIENT then
             end
         end
 
-        if hasStream and (StreamHazeData.length or 0) > 2 then
+        if hasStream and (StreamHazeData.length or 0) > 0.5 then
             local pos = StreamHazeData.pos
             local direction = StreamHazeData.direction
             local right = direction:Angle():Right()
