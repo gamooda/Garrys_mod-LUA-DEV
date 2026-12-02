@@ -3255,6 +3255,9 @@ if CLIENT then
 
         render.SetMaterial(emberMat)
         local haloSize = 5 + intensity * 10
+        local faceSize = 3.8 + intensity * 1.7
+        render.DrawQuadEasy(center + forward * 0.16, forward, faceSize, faceSize, Color(255, 72 + intensity * 42, 24, math.floor(28 + intensity * 92)), 0)
+        render.DrawQuadEasy(center + forward * 0.2, forward, faceSize * 0.46, faceSize * 0.46, Color(255, 190, 104, math.floor(intensity * 175)), 0)
         render.DrawSprite(center, haloSize, haloSize, Color(255, 72, 22, math.floor(34 + intensity * 76)))
         render.DrawSprite(center + forward * 0.18, haloSize * 0.58, haloSize * 0.58, Color(255, 174, 76, math.floor(intensity * 116)))
 
