@@ -2665,8 +2665,11 @@ if CLIENT then
 
         local viewOrigin = view.origin or ply:EyePos()
         local viewAngles = view.angles or ply:EyeAngles()
-        local viewmodelFov = view.fovviewmodel_unscaled or view.fovviewmodel or 54
-        local worldFov = view.fov_unscaled or view.fov or ply:GetFOV()
+        local viewmodelFov = tonumber(view.fovviewmodel_unscaled or view.fovviewmodel) or 54
+        local worldFov = tonumber(view.fov_unscaled or view.fov or ply:GetFOV()) or 90
+        if viewmodelFov <= 0 then viewmodelFov = 54 end
+        if worldFov <= 0 then worldFov = 90 end
+
         local viewmodelTangent = math.tan(math.rad(viewmodelFov) * 0.5)
         local worldTangent = math.tan(math.rad(worldFov) * 0.5)
 
