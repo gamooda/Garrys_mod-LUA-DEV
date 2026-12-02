@@ -929,32 +929,10 @@ function SWEP:Reload()
         self:StopSuctionSound()
     end
 
-    self:DefaultReload(ACT_VM_RELOAD)
-
-    local duration = 2.65
-
-    if CLIENT then
-        local owner = self:GetOwner()
-        local viewModel = IsValid(owner) and owner:GetViewModel() or nil
-        if IsValid(viewModel) then
-            local names = self:Clip1() <= 0
-                and {"reload_empty", "reload", "IR_reload", "@IR_reload"}
-                or {"reload", "IR_reload", "@IR_reload", "reload_empty"}
-            local sequence = -1
-
-            for _, name in ipairs(names) do
-                sequence = viewModel:LookupSequence(name)
-                if sequence >= 0 then break end
-            end
-
-            if sequence >= 0 then
-                viewModel:ResetSequence(sequence)
-                viewModel:SetCycle(0)
-                local sequenceDuration = math.max(viewModel:SequenceDuration(), 0.1)
-                viewModel:SetPlaybackRate(math.Clamp(sequenceDuration / duration, 0.75, 1.25))
-            end
-        end
-    end
+    local duration = 2.85
+    self:DefaultReload(ACT_VM_IDLE)
+    self.AshReloadAnimStart = CurTime()
+    self.AshReloadAnimDuration = duration
 
     local owner = self:GetOwner()
     if IsValid(owner) then
@@ -971,6 +949,8 @@ end
 function SWEP:Holster()
     self.AshInputMode = nil
     self.AshReloadingUntil = nil
+    self.AshReloadAnimStart = nil
+    self.AshReloadAnimDuration = nil
     self.AshHeatLastThink = CurTime()
     if CLIENT then
         self:StopFlameSound()
@@ -979,7 +959,75 @@ function SWEP:Holster()
     return true
 end
 
+local AshReloadViewFrames = {
+    {0.00, 0, 0, 0, 0, 0, 0},
+    {0.12, -2, 5, -8, 8, -10, 14},
+    {0.28, -6, 12, -18, 19, -31, 43},
+    {0.54, -7, 14, -20, 22, -34, 47},
+    {0.70, -6, 12, -18, 18, -28, 39},
+    {0.86, -2, 5, -8, 8, -12, 18},
+    {0.96, 1, 0, 1, -1, 2, -3},
+    {1.00, 0, 0, 0, 0, 0, 0}
+}
+
+local function SmoothReloadBlend(value)
+    value = math.Clamp(value, 0, 1)
+    return value * value * (3 - 2 * value)
+end
+
+function SWEP:CalcViewModelView(viewModel, oldPosition, oldAngles, position, angles)
+    if not self.AshReloadAnimStart or not self.AshReloadAnimDuration then
+        return position, angles
+    end
+
+    local progress = math.Clamp((CurTime() - self.AshReloadAnimStart) / self.AshReloadAnimDuration, 0, 1)
+    if progress >= 1 then
+        self.AshReloadAnimStart = nil
+        self.AshReloadAnimDuration = nil
+        return position, angles
+    end
+
+    local first = AshReloadViewFrames[1]
+    local second = AshReloadViewFrames[#AshReloadViewFrames]
+
+    for index = 2, #AshReloadViewFrames do
+        if progress <= AshReloadViewFrames[index][1] then
+            first = AshReloadViewFrames[index - 1]
+            second = AshReloadViewFrames[index]
+            break
+        end
+    end
+
+    local span = math.max(second[1] - first[1], 0.001)
+    local blend = SmoothReloadBlend((progress - first[1]) / span)
+    local forwardOffset = Lerp(blend, first[2], second[2])
+    local rightOffset = Lerp(blend, first[3], second[3])
+    local upOffset = Lerp(blend, first[4], second[4])
+    local pitchOffset = Lerp(blend, first[5], second[5])
+    local yawOffset = Lerp(blend, first[6], second[6])
+    local rollOffset = Lerp(blend, first[7], second[7])
+
+    local workProgress = math.Clamp((progress - 0.28) / 0.42, 0, 1)
+    local workEnvelope = math.sin(workProgress * math.pi)
+    local workMotion = math.sin(workProgress * math.pi * 4) * workEnvelope
+
+    local resultPosition = position
+        + angles:Forward() * forwardOffset
+        + angles:Right() * (rightOffset + workMotion * 0.95)
+        + angles:Up() * (upOffset + math.abs(workMotion) * 0.45)
+
+    local resultAngles = Angle(
+        angles.p + pitchOffset + workMotion * 1.2,
+        angles.y + yawOffset + workMotion * 1.5,
+        angles.r + rollOffset + workMotion * 2.1
+    )
+
+    return resultPosition, resultAngles
+end
+
 function SWEP:OnRemove()
+    self.AshReloadAnimStart = nil
+    self.AshReloadAnimDuration = nil
     if self.AshOverheatSoundPatch then
         self.AshOverheatSoundPatch:Stop()
         self.AshOverheatSoundPatch = nil
@@ -1028,16 +1076,10 @@ if CLIENT then
             self.AshWorldModel:SetAngles(self:GetAngles())
         end
 
-        local heat = self:GetAshVisualHeat()
-        local heatRatio = math.Clamp((heat - 5) / 95, 0, 1)
-        heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
-        self.AshWorldModel:SetColor(Color(
-            255,
-            math.floor(Lerp(heatRatio, 255, 64)),
-            math.floor(Lerp(heatRatio, 255, 28)),
-            255
-        ))
+        self.AshWorldModel:SetColor(color_white)
         self.AshWorldModel:DrawModel()
+
+        local heat = self:GetAshVisualHeat()
 
         if heat > 0.5 and self.DrawAshHeatIndicator then
             local attachments = self.AshWorldModel:GetAttachments()
@@ -3195,7 +3237,7 @@ if CLIENT then
         if not pos or not direction or direction:LengthSqr() < 0.01 then return end
 
         local heat = self:GetAshVisualHeat()
-        local intensity = math.Clamp((heat - 7) / 93, 0, 1)
+        local intensity = math.Clamp((heat - 9) / 91, 0, 1)
         intensity = intensity * intensity * (3 - 2 * intensity)
         if intensity <= 0.005 then return end
 
@@ -3204,79 +3246,40 @@ if CLIENT then
         local angle = forward:Angle()
         local right = angle:Right()
         local up = angle:Up()
-        local pulse = 0.94 + math.sin(now * 2.8) * 0.045 * intensity
-            + math.sin(now * 7.1) * 0.018 * intensity
-        local scroll = now * -1.7
+        local pulse = 0.94 + math.sin(now * 3.1) * 0.045 * intensity
+        local center = pos + forward * 0.3
+        local outerRadius = 3.1 + intensity * 0.45
+        local innerRadius = 2.25 + intensity * 0.22
+        local outerAlpha = math.floor((42 + intensity * 94) * pulse)
+        local innerAlpha = math.floor((55 + intensity * 155) * pulse)
+
+        render.SetMaterial(emberMat)
+        local haloSize = 5 + intensity * 10
+        render.DrawSprite(center, haloSize, haloSize, Color(255, 72, 22, math.floor(34 + intensity * 76)))
+        render.DrawSprite(center + forward * 0.18, haloSize * 0.58, haloSize * 0.58, Color(255, 174, 76, math.floor(intensity * 116)))
 
         render.SetMaterial(suctionWindMat)
-
-        for strand = 1, 4 do
-            local phase = now * (1.05 + strand * 0.075) + strand * math.pi * 0.5
-            render.StartBeam(12)
-
-            for step = 0, 11 do
-                local t = step / 11
-                local along = (1 - t) * (24 + intensity * 14)
-                local angleOffset = phase + t * 5.5
-                local radius = (2.4 + intensity * 2.8) * (0.72 + t * 0.28)
-                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local turbulence = right * math.sin(now * 1.9 + t * 6.5 + strand) * (0.55 + intensity * 1.4)
-                    + up * math.cos(now * 1.65 + t * 5.8 + strand * 1.7) * (0.45 + intensity * 1.25)
-                local point = pos - forward * along + radial * radius + turbulence
-                local shape = math.sin(t * math.pi)
-                local width = (0.2 + shape * (1.0 + intensity * 1.8)) * intensity
-                local alpha = math.floor((11 + shape * 78) * intensity * pulse)
-                local green = math.floor(96 + intensity * 50 + strand * 4)
-                local blue = math.floor(27 + intensity * 11)
-
-                render.AddBeam(point, width, scroll + t * 1.8 + strand * 0.23, Color(255, green, blue, alpha))
-            end
-
-            render.EndBeam()
+        render.StartBeam(33)
+        for step = 0, 32 do
+            local fraction = step / 32
+            local angleOffset = fraction * math.pi * 2
+            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+            local point = center + radial * outerRadius
+            render.AddBeam(point, 1.25 + intensity * 0.8, fraction * 2.4, Color(255, 76 + intensity * 26, 20, outerAlpha))
         end
+        render.EndBeam()
 
-        render.SetMaterial(fireGlowMat)
-
-        for strand = 1, 2 do
-            local phase = now * 1.2 + strand * math.pi
-            render.StartBeam(9)
-
-            for step = 0, 8 do
-                local t = step / 8
-                local drift = math.sin(phase + t * 3.8) * (1.5 + t * 4.2) * intensity
-                local side = math.cos(phase * 0.82 + t * 3.1) * (1.3 + t * 3.1) * intensity
-                local point = pos - forward * (1.5 + t * 12) + up * (t * (5 + intensity * 9) + drift)
-                    + right * side
-                local width = (0.2 + math.sin(t * math.pi) * (1.05 + intensity * 1.45)) * intensity
-                local alpha = math.floor((10 + math.sin(t * math.pi) * 58) * intensity)
-
-                render.AddBeam(point, width, scroll + t * 1.45 + strand * 0.5, Color(255, 112 + strand * 22, 38, alpha))
-            end
-
-            render.EndBeam()
+        render.SetMaterial(emberMat)
+        render.StartBeam(33)
+        for step = 0, 32 do
+            local fraction = step / 32
+            local angleOffset = fraction * math.pi * 2
+            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+            local point = center + radial * innerRadius + forward * 0.1
+            render.AddBeam(point, 0.45 + intensity * 0.48, fraction * 1.7, Color(255, 158 + intensity * 72, 54, innerAlpha))
         end
-
-        local glow = math.Clamp((intensity - 0.34) / 0.66, 0, 1)
-        if glow > 0 then
-            render.SetMaterial(emberMat)
-            local glowSize = 4 + glow * 13
-            render.DrawSprite(pos - forward * 2, glowSize, glowSize, Color(255, 92, 28, math.floor(glow * 84 * pulse)))
-            render.DrawSprite(pos - forward * 2, glowSize * 0.48, glowSize * 0.48, Color(255, 176, 76, math.floor(glow * 118 * pulse)))
-        end
+        render.EndBeam()
     end
-
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FirstPersonHeatIndicator", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox then return end
-
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() then return end
-
-        local weapon = ply:GetActiveWeapon()
-        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-        if not CachedMuzzlePosition or CachedMuzzleViewModel ~= ply:GetViewModel() or RealTime() - CachedMuzzleTime > 0.04 then return end
-
-        weapon:DrawAshHeatIndicator(CachedMuzzlePosition, ply:EyeAngles():Forward())
-    end)
 
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
@@ -3368,22 +3371,6 @@ if CLIENT then
         return nil
     end
 
-    hook.Add("PreDrawViewModel", "AshPistol_HeatTintViewModel", function(vm, ply, weapon)
-        if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
-        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-
-        local heat = weapon:GetAshVisualHeat()
-        local amount = math.Clamp((heat - 5) / 95, 0, 1)
-        amount = amount * amount * (3 - 2 * amount)
-        local green = Lerp(amount, 1, 0.28)
-        local blue = Lerp(amount, 1, 0.16)
-        render.SetColorModulation(1, green, blue)
-    end)
-
-    hook.Add("PostDrawViewModel", "AshPistol_ResetHeatTint", function()
-        render.SetColorModulation(1, 1, 1)
-    end)
-
     hook.Add("PostDrawViewModel", "AshPistol_CacheWorldMuzzle", function(vm, ply, weapon)
         if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then
@@ -3394,6 +3381,10 @@ if CLIENT then
 
         local attachment = FindViewModelMuzzleAttachment(vm)
         if not attachment or not attachment.Pos then return end
+
+        if weapon.DrawAshHeatIndicator and attachment.Ang then
+            weapon:DrawAshHeatIndicator(attachment.Pos, attachment.Ang:Forward())
+        end
 
         local view = render.GetViewSetup()
         if not view then return end
