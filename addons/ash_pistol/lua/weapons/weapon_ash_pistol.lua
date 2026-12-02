@@ -2926,51 +2926,52 @@ if CLIENT then
         if maxParticleDistance > 3 then
             for i = 1, pCount do
                 local fMat = flameMats[math.random(1, #flameMats)]
-                local p = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
-                if p then
+                local particle = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
+                if particle then
                     local spread = VectorRand() * 0.045
-                    local dir = (aimVec + spread):GetNormalized()
+                    local direction = (aimVec + spread):GetNormalized()
                     local speed = math.Rand(380, 490)
                     local life = math.min(math.Rand(0.26, 0.36), maxParticleDistance / speed)
+
                     if life > 0.025 then
-                        p:SetVelocity(dir * speed + ply:GetVelocity() * 0.75)
-                        p:SetDieTime(life)
-                        p:SetStartAlpha(205)
-                        p:SetEndAlpha(0)
-                        p:SetStartSize(math.Rand(2.4, 4.2))
-                        p:SetEndSize(math.Rand(11, 18))
-                        p:SetRoll(math.Rand(0, 360))
-                        p:SetRollDelta(math.Rand(-5, 5))
-                        p:SetColor(255, math.random(130, 200), math.random(40, 90))
-                        p:SetGravity(Vector(0, 0, 35))
-                        p:SetAirResistance(95)
-                        p:SetCollide(true)
-                        p:SetBounce(0.1)
+                        particle:SetVelocity(direction * speed + ply:GetVelocity() * 0.75)
+                        particle:SetDieTime(life)
+                        particle:SetStartAlpha(205)
+                        particle:SetEndAlpha(0)
+                        particle:SetStartSize(math.Rand(2.4, 4.2))
+                        particle:SetEndSize(math.Rand(11, 18))
+                        particle:SetRoll(math.Rand(0, 360))
+                        particle:SetRollDelta(math.Rand(-5, 5))
+                        particle:SetColor(255, math.random(130, 200), math.random(40, 90))
+                        particle:SetGravity(Vector(0, 0, 35))
+                        particle:SetAirResistance(95)
+                        particle:SetCollide(true)
+                        particle:SetBounce(0.1)
                     else
-                        p:SetDieTime(0.01)
+                        particle:SetDieTime(0.01)
+                    end
+                end
+
+                if math.random() > 0.72 then
+                    local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
+                    local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * emberDistance)
+                    if ember then
+                        local emberDirection = (aimVec + VectorRand() * 0.08):GetNormalized()
+                        local emberSpeed = math.Rand(420, 550)
+                        ember:SetVelocity(emberDirection * emberSpeed)
+                        ember:SetDieTime(math.min(math.Rand(0.24, 0.42), math.max(maxParticleDistance - emberDistance, 2) / emberSpeed))
+                        ember:SetStartAlpha(230)
+                        ember:SetEndAlpha(0)
+                        ember:SetStartSize(math.Rand(1.1, 1.8))
+                        ember:SetEndSize(0)
+                        ember:SetColor(255, math.random(100, 170), 30)
+                        ember:SetGravity(Vector(0, 0, -40))
+                        ember:SetCollide(true)
                     end
                 end
             end
         end
 
-        if maxParticleDistance > 3 and math.random() > 0.72 then
-                local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
-                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * emberDistance)
-                if ember then
-                    local dir = (aimVec + VectorRand() * 0.08):GetNormalized()
-                    local emberSpeed = math.Rand(420, 550)
-                    ember:SetVelocity(dir * emberSpeed)
-                    ember:SetDieTime(math.min(math.Rand(0.24, 0.42), math.max(maxParticleDistance - emberDistance, 2) / emberSpeed))
-                    ember:SetStartAlpha(230)
-                    ember:SetEndAlpha(0)
-                    ember:SetStartSize(math.Rand(1.1, 1.8))
-                    ember:SetEndSize(0)
-                    ember:SetColor(255, math.random(100, 170), 30)
-                    ember:SetGravity(Vector(0, 0, -40))
-                    ember:SetCollide(true)
-                end
-            end
-        end
     end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionParticleGlow", function(bDrawingDepth, bDrawingSkybox)
