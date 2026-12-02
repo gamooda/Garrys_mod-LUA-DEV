@@ -932,29 +932,26 @@ function SWEP:Reload()
     self:DefaultReload(ACT_VM_RELOAD)
 
     local duration = 2.65
-    self.AshReloadAnimStart = CurTime()
-    self.AshReloadAnimDuration = duration
 
     if CLIENT then
         local owner = self:GetOwner()
         local viewModel = IsValid(owner) and owner:GetViewModel() or nil
         if IsValid(viewModel) then
-            local sequence = viewModel:LookupSequence("IR_reload")
-            if sequence < 0 then
-                sequence = viewModel:LookupSequence("@IR_reload")
-            end
-            if sequence < 0 then
-                sequence = viewModel:LookupSequence("reload")
-            end
-            if sequence < 0 then
-                sequence = viewModel:LookupSequence("reload_empty")
+            local names = self:Clip1() <= 0
+                and {"reload_empty", "reload", "IR_reload", "@IR_reload"}
+                or {"reload", "IR_reload", "@IR_reload", "reload_empty"}
+            local sequence = -1
+
+            for _, name in ipairs(names) do
+                sequence = viewModel:LookupSequence(name)
+                if sequence >= 0 then break end
             end
 
             if sequence >= 0 then
                 viewModel:ResetSequence(sequence)
                 viewModel:SetCycle(0)
                 local sequenceDuration = math.max(viewModel:SequenceDuration(), 0.1)
-                viewModel:SetPlaybackRate(math.Clamp(sequenceDuration / duration, 0.65, 1.05))
+                viewModel:SetPlaybackRate(math.Clamp(sequenceDuration / duration, 0.75, 1.25))
             end
         end
     end
@@ -974,8 +971,6 @@ end
 function SWEP:Holster()
     self.AshInputMode = nil
     self.AshReloadingUntil = nil
-    self.AshReloadAnimStart = nil
-    self.AshReloadAnimDuration = nil
     self.AshHeatLastThink = CurTime()
     if CLIENT then
         self:StopFlameSound()
@@ -997,40 +992,6 @@ function SWEP:OnRemove()
             self.AshWorldModel = nil
         end
     end
-end
-
-function SWEP:CalcViewModelView(viewModel, oldPosition, oldAngles, position, angles)
-    if not self.AshReloadAnimStart or not self.AshReloadAnimDuration then
-        return position, angles
-    end
-
-    local progress = math.Clamp((CurTime() - self.AshReloadAnimStart) / self.AshReloadAnimDuration, 0, 1)
-    if progress >= 1 then
-        self.AshReloadAnimStart = nil
-        self.AshReloadAnimDuration = nil
-        return position, angles
-    end
-
-    local lower = math.Clamp(progress / 0.2, 0, 1)
-    lower = lower * lower * (3 - 2 * lower)
-    local raise = math.Clamp((progress - 0.72) / 0.28, 0, 1)
-    raise = raise * raise * (3 - 2 * raise)
-    local movement = lower * (1 - raise)
-    local workPhase = math.Clamp((progress - 0.2) / 0.52, 0, 1)
-    local handMotion = math.sin(workPhase * math.pi * 4) * math.sin(workPhase * math.pi) * movement
-
-    local resultPosition = position
-        - angles:Forward() * (3.5 * movement)
-        + angles:Right() * (4.8 * movement + handMotion * 1.1)
-        - angles:Up() * (7.5 * movement)
-
-    local resultAngles = Angle(
-        angles.p + 7 * movement + handMotion * 1.4,
-        angles.y - 8 * movement + handMotion * 1.8,
-        angles.r + 13 * movement + handMotion * 2.8
-    )
-
-    return resultPosition, resultAngles
 end
 
 if CLIENT then
@@ -3243,29 +3204,30 @@ if CLIENT then
         local angle = forward:Angle()
         local right = angle:Right()
         local up = angle:Up()
-        local pulse = 0.92 + math.sin(now * 3.4) * 0.08 * intensity
+        local pulse = 0.94 + math.sin(now * 2.8) * 0.045 * intensity
+            + math.sin(now * 7.1) * 0.018 * intensity
         local scroll = now * -1.7
 
         render.SetMaterial(suctionWindMat)
 
         for strand = 1, 4 do
-            local phase = now * (1.15 + strand * 0.09) + strand * math.pi * 0.5
-            render.StartBeam(10)
+            local phase = now * (1.05 + strand * 0.075) + strand * math.pi * 0.5
+            render.StartBeam(12)
 
-            for step = 0, 9 do
-                local t = step / 9
-                local along = (1 - t) * (22 + intensity * 12)
-                local angleOffset = phase + t * 5.2
-                local radius = (2.1 + intensity * 2.1) * (0.72 + t * 0.28)
+            for step = 0, 11 do
+                local t = step / 11
+                local along = (1 - t) * (24 + intensity * 14)
+                local angleOffset = phase + t * 5.5
+                local radius = (2.4 + intensity * 2.8) * (0.72 + t * 0.28)
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local turbulence = right * math.sin(now * 2.1 + t * 7 + strand) * (0.45 + intensity * 1.2)
-                    + up * math.cos(now * 1.8 + t * 6 + strand * 1.7) * (0.35 + intensity * 1.1)
+                local turbulence = right * math.sin(now * 1.9 + t * 6.5 + strand) * (0.55 + intensity * 1.4)
+                    + up * math.cos(now * 1.65 + t * 5.8 + strand * 1.7) * (0.45 + intensity * 1.25)
                 local point = pos - forward * along + radial * radius + turbulence
                 local shape = math.sin(t * math.pi)
-                local width = (0.15 + shape * (0.75 + intensity * 1.25)) * intensity
-                local alpha = math.floor((8 + shape * 62) * intensity * pulse)
-                local green = math.floor(104 + intensity * 42 + strand * 5)
-                local blue = math.floor(34 + intensity * 8)
+                local width = (0.2 + shape * (1.0 + intensity * 1.8)) * intensity
+                local alpha = math.floor((11 + shape * 78) * intensity * pulse)
+                local green = math.floor(96 + intensity * 50 + strand * 4)
+                local blue = math.floor(27 + intensity * 11)
 
                 render.AddBeam(point, width, scroll + t * 1.8 + strand * 0.23, Color(255, green, blue, alpha))
             end
@@ -3276,29 +3238,30 @@ if CLIENT then
         render.SetMaterial(fireGlowMat)
 
         for strand = 1, 2 do
-            local phase = now * 1.35 + strand * math.pi
-            render.StartBeam(8)
+            local phase = now * 1.2 + strand * math.pi
+            render.StartBeam(9)
 
-            for step = 0, 7 do
-                local t = step / 7
-                local drift = math.sin(phase + t * 4.1) * (1.3 + t * 3.5) * intensity
-                local side = math.cos(phase * 0.8 + t * 3.4) * (1.2 + t * 2.6) * intensity
-                local point = pos - forward * (1.5 + t * 10) + up * (t * (4 + intensity * 8) + drift)
+            for step = 0, 8 do
+                local t = step / 8
+                local drift = math.sin(phase + t * 3.8) * (1.5 + t * 4.2) * intensity
+                local side = math.cos(phase * 0.82 + t * 3.1) * (1.3 + t * 3.1) * intensity
+                local point = pos - forward * (1.5 + t * 12) + up * (t * (5 + intensity * 9) + drift)
                     + right * side
-                local width = (0.15 + math.sin(t * math.pi) * (0.9 + intensity * 1.1)) * intensity
-                local alpha = math.floor((9 + math.sin(t * math.pi) * 48) * intensity)
+                local width = (0.2 + math.sin(t * math.pi) * (1.05 + intensity * 1.45)) * intensity
+                local alpha = math.floor((10 + math.sin(t * math.pi) * 58) * intensity)
 
-                render.AddBeam(point, width, scroll + t * 1.45 + strand * 0.5, Color(255, 116 + strand * 24, 42, alpha))
+                render.AddBeam(point, width, scroll + t * 1.45 + strand * 0.5, Color(255, 112 + strand * 22, 38, alpha))
             end
 
             render.EndBeam()
         end
 
-        local glow = math.Clamp((intensity - 0.5) * 2, 0, 1)
+        local glow = math.Clamp((intensity - 0.34) / 0.66, 0, 1)
         if glow > 0 then
             render.SetMaterial(emberMat)
-            local glowSize = 3 + glow * 10
-            render.DrawSprite(pos - forward * 2, glowSize, glowSize, Color(255, 106, 34, math.floor(glow * 70 * pulse)))
+            local glowSize = 4 + glow * 13
+            render.DrawSprite(pos - forward * 2, glowSize, glowSize, Color(255, 92, 28, math.floor(glow * 84 * pulse)))
+            render.DrawSprite(pos - forward * 2, glowSize * 0.48, glowSize * 0.48, Color(255, 176, 76, math.floor(glow * 118 * pulse)))
         end
     end
 
@@ -3310,7 +3273,7 @@ if CLIENT then
 
         local weapon = ply:GetActiveWeapon()
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-        if not CachedMuzzlePosition or CachedMuzzleViewModel ~= ply:GetViewModel() or RealTime() - CachedMuzzleTime > 0.15 then return end
+        if not CachedMuzzlePosition or CachedMuzzleViewModel ~= ply:GetViewModel() or RealTime() - CachedMuzzleTime > 0.04 then return end
 
         weapon:DrawAshHeatIndicator(CachedMuzzlePosition, ply:EyeAngles():Forward())
     end)
@@ -3467,7 +3430,7 @@ if CLIENT then
         local vm = ply:GetViewModel()
 
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
-            if CachedMuzzleViewModel == vm and CachedMuzzlePosition and RealTime() - CachedMuzzleTime <= 0.15 then
+            if CachedMuzzleViewModel == vm and CachedMuzzlePosition and RealTime() - CachedMuzzleTime <= 0.04 then
                 return CachedMuzzlePosition
             end
 
@@ -3494,6 +3457,17 @@ if CLIENT then
 
         local aim = ply:EyeAngles()
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
+    end
+
+    local function GetNozzleLightPosition(ply, fallback)
+        local vm = ply:GetViewModel()
+        if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
+            if CachedMuzzleViewModel == vm and CachedMuzzlePosition and RealTime() - CachedMuzzleTime <= 0.04 then
+                return CachedMuzzlePosition
+            end
+            return nil
+        end
+        return fallback
     end
 
     local function GetClearMuzzlePosition(ply, weapon, muzzlePos, direction)
@@ -3734,13 +3708,34 @@ if CLIENT then
         local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
-        local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
+        local rawMuzzlePos = GetMuzzlePosition(ply)
+        local muzzlePos = GetClearMuzzlePosition(ply, wep, rawMuzzlePos, aimVec)
+        local nozzleLightPos = GetNozzleLightPosition(ply, rawMuzzlePos)
         local nozzleHeat = wep:GetAshVisualHeat()
         local heatRatio = math.Clamp((nozzleHeat - 30) / 70, 0, 1)
         heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
 
+        local lightTarget = isFiring and 1 or isSuctionHeld and 0.78 or heatRatio * 0.22
+        local lightCurrent = wep.AshNozzleLight or 0
+        local lightSpeed = lightTarget > lightCurrent and 22 or 12
+        wep.AshNozzleLight = Lerp(1 - math.exp(-dt * lightSpeed), lightCurrent, lightTarget)
+
+        if nozzleLightPos and wep.AshNozzleLight > 0.015 then
+            local nozzleLight = DynamicLight(ply:EntIndex() + 4096)
+            if nozzleLight then
+                nozzleLight.pos = nozzleLightPos
+                nozzleLight.r = isSuctionHeld and 180 or 255
+                nozzleLight.g = isSuctionHeld and 222 or (isFiring and 126 or 82)
+                nozzleLight.b = isSuctionHeld and 255 or (isFiring and 42 or 24)
+                nozzleLight.brightness = wep.AshNozzleLight * (isFiring and 2.25 or isSuctionHeld and 1.55 or 0.55)
+                nozzleLight.Decay = 1250
+                nozzleLight.Size = (isFiring and 190 or isSuctionHeld and 165 or 56 + heatRatio * 48) * math.max(wep.AshNozzleLight, 0.2)
+                nozzleLight.DieTime = CurTime() + 0.075
+            end
+        end
+
         if heatRatio > 0.04 and nowRT >= (wep.AshSteamNext or 0) then
-            wep.AshSteamNext = nowRT + Lerp(heatRatio, 0.42, 0.2)
+            wep.AshSteamNext = nowRT + Lerp(heatRatio, 0.36, 0.14)
             local steamEmitter = GetPersistentAshEmitter()
             if steamEmitter then
                 local steam = steamEmitter:Add(smokeMat, muzzlePos - aimVec * math.Rand(2, 7) + VectorRand() * 1.5)
@@ -3752,29 +3747,15 @@ if CLIENT then
                         + VectorRand() * 3
                     )
                     steam:SetDieTime(math.Rand(1.05, 1.5))
-                    steam:SetStartAlpha(math.Rand(24, 38) * heatRatio)
+                    steam:SetStartAlpha(math.Rand(32, 48) * heatRatio)
                     steam:SetEndAlpha(0)
-                    steam:SetStartSize(math.Rand(5, 8) + heatRatio * 4)
-                    steam:SetEndSize(math.Rand(22, 32) + heatRatio * 8)
+                    steam:SetStartSize(math.Rand(6, 9) + heatRatio * 4)
+                    steam:SetEndSize(math.Rand(24, 36) + heatRatio * 9)
                     local soot = math.floor(heatRatio * 24)
                     steam:SetColor(166 - soot, 168 - soot, 169 - soot)
                     steam:SetGravity(Vector(0, 0, 10))
                     steam:SetAirResistance(25)
                 end
-            end
-        end
-
-        if heatRatio > 0.02 then
-            local heatLight = DynamicLight(ply:EntIndex() + 3096)
-            if heatLight then
-                heatLight.pos = muzzlePos
-                heatLight.r = 255
-                heatLight.g = 106
-                heatLight.b = 35
-                heatLight.brightness = 0.12 + heatRatio * 0.85
-                heatLight.Decay = 1150
-                heatLight.Size = 42 + heatRatio * 112
-                heatLight.DieTime = CurTime() + 0.08
             end
         end
 
@@ -3835,17 +3816,6 @@ if CLIENT then
                 SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
             end
             wep:StartSuctionSound()
-            local suctionLight = DynamicLight(ply:EntIndex() + 3072)
-            if suctionLight then
-                suctionLight.pos = muzzlePos
-                suctionLight.r = 185
-                suctionLight.g = 225
-                suctionLight.b = 255
-                suctionLight.brightness = 1.45 * SuctionWindIntensity
-                suctionLight.Decay = 1350
-                suctionLight.Size = 175
-                suctionLight.DieTime = CurTime() + 0.08
-            end
         else
             wep:StopSuctionSound()
             ResetSuction()
@@ -3865,17 +3835,6 @@ if CLIENT then
         end
 
         local throttle = GetGlobalThrottle()
-        local nozzleLight = DynamicLight(ply:EntIndex() + 2048)
-        if nozzleLight then
-            nozzleLight.pos = muzzlePos
-            nozzleLight.r = 255
-            nozzleLight.g = 118
-            nozzleLight.b = 32
-            nozzleLight.brightness = 2.35 * throttle
-            nozzleLight.Decay = 1450
-            nozzleLight.Size = 210
-            nozzleLight.DieTime = CurTime() + 0.08
-        end
 
         if firePath and firePath.surfaceHit and firePath.hitPos and firePath.hitDistance <= 55 then
             SpawnStreamImpactPuff(firePath.hitPos, firePath.hitNormal)
@@ -3967,18 +3926,6 @@ if CLIENT then
                 shortFlame:SetCollide(true)
                 shortFlame:SetBounce(0.03)
             end
-        end
-
-        local dlight = DynamicLight(ply:EntIndex() + 2056)
-        if dlight then
-            dlight.pos = muzzlePos + aimVec * math.min(8, fireLength * 0.15)
-            dlight.r = 255
-            dlight.g = math.random(135, 175)
-            dlight.b = 48
-            dlight.brightness = math.Rand(1.25, 1.65) * throttle
-            dlight.Decay = 1050
-            dlight.Size = math.Rand(115, 155)
-            dlight.DieTime = CurTime() + 0.08
         end
 
         local hitPos = GetEffectPathPoint(firePath, fireLength)
@@ -4323,6 +4270,23 @@ if CLIENT then
 
         local now = RealTime()
         local hasStream = StreamHazeData and StreamHazeData.untilTime > now
+        local ply = LocalPlayer()
+        local hotNozzlePos = nil
+        local hotNozzleRatio = 0
+
+        if IsValid(ply) and ply:Alive() and not ply:ShouldDrawLocalPlayer() then
+            local activeWeapon = ply:GetActiveWeapon()
+            local viewModel = ply:GetViewModel()
+            if IsValid(activeWeapon) and activeWeapon:GetClass() == "weapon_ash_pistol"
+                and IsValid(viewModel) and CachedMuzzleViewModel == viewModel
+                and CachedMuzzlePosition and now - CachedMuzzleTime <= 0.04 then
+                hotNozzleRatio = math.Clamp((activeWeapon:GetAshVisualHeat() - 42) / 58, 0, 1)
+                if hotNozzleRatio > 0.01 then
+                    hotNozzlePos = CachedMuzzlePosition
+                end
+            end
+        end
+
         local activeCount = 0
 
         for ent, state in pairs(ActiveClientEffects) do
@@ -4332,7 +4296,7 @@ if CLIENT then
             end
         end
 
-        if activeCount == 0 and not hasStream then return end
+        if activeCount == 0 and not hasStream and not hotNozzlePos then return end
 
         render.UpdateRefractTexture()
         render.SetMaterial(heatWaveMat)
@@ -4405,6 +4369,34 @@ if CLIENT then
                 render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength * 0.36) - right * 3 + up * 3, math.min(7, waveLength * 0.1), scroll + 3, Color(255, 255, 255, 46))
                 render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength * 0.82) - right * 5, 2, scroll + 4, Color(255, 255, 255, 0))
             render.EndBeam()
+        end
+
+        if hotNozzlePos then
+            local viewAngles = ply:EyeAngles()
+            local forward = viewAngles:Forward()
+            local right = viewAngles:Right()
+            local up = viewAngles:Up()
+
+            for strand = 1, 2 do
+                local phase = now * 1.55 + strand * math.pi
+                render.StartBeam(6)
+
+                for step = 0, 5 do
+                    local t = step / 5
+                    local drift = math.sin(phase + t * 4.2) * (1.1 + hotNozzleRatio * 2.8) * t
+                    local side = math.cos(phase * 0.8 + t * 3.6) * (0.8 + hotNozzleRatio * 2.2) * t
+                    local point = hotNozzlePos - forward * (2 + t * (8 + hotNozzleRatio * 7))
+                        + up * (t * (5 + hotNozzleRatio * 8) + drift)
+                        + right * side
+                    local shape = math.sin(t * math.pi)
+                    local width = (0.5 + shape * (1.5 + hotNozzleRatio * 2.4)) * hotNozzleRatio
+                    local alpha = math.floor((18 + shape * 42) * hotNozzleRatio)
+
+                    render.AddBeam(point, width, scroll + t * 1.4 + strand * 0.35, Color(255, 255, 255, alpha))
+                end
+
+                render.EndBeam()
+            end
         end
     end)
 
