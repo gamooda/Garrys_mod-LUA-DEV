@@ -681,6 +681,8 @@ function SWEP:Think()
     local now = CurTime()
     if self.AshReloadingUntil and now >= self.AshReloadingUntil then
         self.AshReloadingUntil = nil
+        self.AshReloadStartedAt = nil
+        self.AshReloadDuration = nil
     end
 
     if SERVER then
@@ -920,6 +922,18 @@ function SWEP:SecondaryAttack()
     if mode == "fire" then return end
 end
 
+local function AshReloadEase(value)
+    value = math.Clamp(value, 0, 1)
+    return value * value * (3 - 2 * value)
+end
+
+local function AshReloadPulse(value, center, width)
+    local distance = math.abs(value - center) / width
+    if distance >= 1 then return 0 end
+    local pulse = 1 - distance
+    return pulse * pulse * (3 - 2 * pulse)
+end
+
 function SWEP:Reload()
     if self.AshReloadingUntil and CurTime() < self.AshReloadingUntil then return end
     if self:Clip1() >= self.Primary.ClipSize or self:Ammo1() <= 0 then return end
@@ -929,48 +943,75 @@ function SWEP:Reload()
         self:StopSuctionSound()
     end
 
-    self:DefaultReload(ACT_VM_RELOAD)
+    local reloadStarted = CurTime()
+    local duration = 3.35
+    self:DefaultReload(ACT_VM_IDLE)
 
-    local duration = 2.65
-
-    if CLIENT then
-        local owner = self:GetOwner()
-        local viewModel = IsValid(owner) and owner:GetViewModel() or nil
+    local owner = self:GetOwner()
+    if CLIENT and IsValid(owner) then
+        local viewModel = owner:GetViewModel()
         if IsValid(viewModel) then
-            local names = self:Clip1() <= 0
-                and {"reload_empty", "reload", "IR_reload", "@IR_reload"}
-                or {"reload", "IR_reload", "@IR_reload", "reload_empty"}
-            local sequence = -1
-
-            for _, name in ipairs(names) do
-                sequence = viewModel:LookupSequence(name)
-                if sequence >= 0 then break end
-            end
-
-            if sequence >= 0 then
-                viewModel:ResetSequence(sequence)
+            local idleSequence = viewModel:SelectWeightedSequence(ACT_VM_IDLE)
+            if idleSequence and idleSequence >= 0 then
+                viewModel:ResetSequence(idleSequence)
                 viewModel:SetCycle(0)
-                local sequenceDuration = math.max(viewModel:SequenceDuration(), 0.1)
-                viewModel:SetPlaybackRate(math.Clamp(sequenceDuration / duration, 0.75, 1.25))
+                viewModel:SetPlaybackRate(1)
             end
         end
     end
 
-    local owner = self:GetOwner()
     if IsValid(owner) then
         owner:SetAnimation(PLAYER_RELOAD)
     end
 
-    local nextFire = math.max(self:GetNextPrimaryFire(), CurTime() + duration)
+    local nextFire = math.max(self:GetNextPrimaryFire(), reloadStarted + duration)
+    self.AshReloadStartedAt = reloadStarted
+    self.AshReloadDuration = nextFire - reloadStarted
     self.AshReloadingUntil = nextFire
     self:SetNextPrimaryFire(nextFire)
     self:SetNextSecondaryFire(nextFire)
     self:EmitSound(self.Sounds.Reload)
 end
 
+function SWEP:GetViewModelPosition(pos, ang)
+    if not CLIENT or not self.AshReloadStartedAt or not self.AshReloadingUntil then
+        return pos, ang
+    end
+
+    local duration = math.max(self.AshReloadDuration or 3.35, 0.1)
+    local progress = math.Clamp((CurTime() - self.AshReloadStartedAt) / duration, 0, 1)
+    if progress >= 1 then return pos, ang end
+
+    local service = AshReloadEase(progress / 0.15)
+        * (1 - AshReloadEase((progress - 0.84) / 0.16))
+    local turn = AshReloadEase((progress - 0.08) / 0.2)
+        * (1 - AshReloadEase((progress - 0.78) / 0.16))
+    local openAction = AshReloadPulse(progress, 0.43, 0.055)
+    local sealAction = AshReloadPulse(progress, 0.68, 0.045)
+    local lockAction = AshReloadPulse(progress, 0.81, 0.025)
+
+    local forward = ang:Forward()
+    local right = ang:Right()
+    local up = ang:Up()
+
+    local position = pos
+        + right * (4.8 * service)
+        + up * (-7.8 * service + 1.25 * openAction - 0.7 * sealAction + 0.45 * lockAction)
+        + forward * (-4.2 * service + 2.1 * openAction - 1.5 * sealAction + 0.9 * lockAction)
+
+    local resultAngles = Angle(ang.p, ang.y, ang.r)
+    resultAngles:RotateAroundAxis(right, 9.5 * service - 1.8 * openAction + 2.4 * sealAction)
+    resultAngles:RotateAroundAxis(up, -13 * turn + 2.0 * openAction - 1.2 * sealAction)
+    resultAngles:RotateAroundAxis(forward, -23 * turn + 2.8 * openAction - 2.2 * sealAction + 2.5 * lockAction)
+
+    return position, resultAngles
+end
+
 function SWEP:Holster()
     self.AshInputMode = nil
     self.AshReloadingUntil = nil
+    self.AshReloadStartedAt = nil
+    self.AshReloadDuration = nil
     self.AshHeatLastThink = CurTime()
     if CLIENT then
         self:StopFlameSound()
@@ -980,6 +1021,9 @@ function SWEP:Holster()
 end
 
 function SWEP:OnRemove()
+    self.AshReloadingUntil = nil
+    self.AshReloadStartedAt = nil
+    self.AshReloadDuration = nil
     if self.AshOverheatSoundPatch then
         self.AshOverheatSoundPatch:Stop()
         self.AshOverheatSoundPatch = nil
@@ -1797,7 +1841,7 @@ if CLIENT then
 
         local dieMin, dieMax
         if isFinal then
-            dieMin, dieMax = 24, 34
+            dieMin, dieMax = 16, 22
         else
             dieMin, dieMax = 18, 26
         end
@@ -1807,8 +1851,8 @@ if CLIENT then
         ash:SetDieTime(dieTime)
         ash:SetStartAlpha(math.Rand(200, 235))
         ash:SetEndAlpha(0)
-        ash:SetStartSize(math.Rand(2.0, 3.6))
-        ash:SetEndSize(math.Rand(1.5, 2.8))
+        ash:SetStartSize(isFinal and math.Rand(1.45, 2.3) or math.Rand(2.0, 3.6))
+        ash:SetEndSize(isFinal and math.Rand(0.9, 1.5) or math.Rand(1.5, 2.8))
         ash:SetRoll(math.Rand(0, 360))
         ash:SetRollDelta(0)
         local shade = math.random(55, 88)
@@ -1849,6 +1893,38 @@ if CLIENT then
         ash:SetCollide(true)
         ash:SetBounce(0.02)
         ash:SetAirResistance(120)
+    end
+
+    local function SpawnAshResidueParticle(pos, scale)
+        if GetEmitterCount() >= 5900 then return end
+
+        local em = GetPersistentAshEmitter()
+        if not em then return end
+
+        local sizeScale = math.Clamp(scale or 1, 0.5, 1.35)
+        local ashPos = pos + Vector(
+            math.Rand(-1.35, 1.35),
+            math.Rand(-1.35, 1.35),
+            math.Rand(0.1, 0.75)
+        )
+        local ash = em:Add(ashMat, ashPos)
+        if not ash then return end
+
+        local dieTime = math.Rand(11, 15)
+        ash:SetVelocity(Vector(math.Rand(-0.45, 0.45), math.Rand(-0.45, 0.45), math.Rand(0.05, 0.55)))
+        ash:SetDieTime(dieTime)
+        ash:SetStartAlpha(math.Rand(175, 215))
+        ash:SetEndAlpha(0)
+        ash:SetStartSize(math.Rand(1.45, 2.45) * sizeScale)
+        ash:SetEndSize(math.Rand(0.85, 1.45) * sizeScale)
+        ash:SetRoll(math.Rand(0, 360))
+        ash:SetRollDelta(math.Rand(-0.25, 0.25))
+        local shade = math.random(48, 77)
+        ash:SetColor(shade, shade, shade)
+        ash:SetGravity(Vector(0, 0, -0.8))
+        ash:SetAirResistance(180)
+
+        RegisterGroundParticle(ashPos, CurTime() + dieTime, ash)
     end
 
     local function SpawnFinalAshCloud(pos, scale, isCharacter)
@@ -1912,18 +1988,14 @@ if CLIENT then
             mask = MASK_SOLID_BRUSHONLY
         })
         if not tr.Hit then return nil end
-        return tr.HitPos + Vector(0, 0, 0.7) + VectorRand() * 4
+        return tr.HitPos + Vector(0, 0, 0.55) + VectorRand() * 1.1
     end
 
     local function SpawnFinalAshPile(samples, fallbackPos, spread, isCharacter, ent, areaScale, sizeScale)
         local sampleCount = samples and #samples or 0
-        local targetVisualCount = math.Clamp(math.floor(72 + (areaScale or 1) * 10), 65, 110)
-        local spreadRadius = math.Clamp((sizeScale or 1) * 18, 8, 44)
-        local collectibleCount = isCharacter and 6 or 8
+        local collectibleCount = isCharacter and 4 or 5
 
         if sampleCount > 0 then
-            local perPoint = math.Clamp(math.floor(targetVisualCount / sampleCount), 3, 28)
-
             for _, sample in ipairs(samples) do
                 local samplePos = sample.worldPos
                 if IsValid(ent) and sample.localPos then
@@ -1931,11 +2003,9 @@ if CLIENT then
                 end
 
                 if samplePos then
-                    local pilePos = TraceToGround(samplePos)
-                    if pilePos then
-                        for i = 1, perPoint do
-                            SpawnVisualGroundAsh(pilePos, sizeScale, spreadRadius)
-                        end
+                    local groundPos = TraceToGround(samplePos)
+                    if groundPos then
+                        SpawnAshResidueParticle(groundPos, sizeScale)
                     end
                 end
             end
@@ -1950,9 +2020,9 @@ if CLIENT then
                 end
 
                 if samplePos then
-                    local pilePos = TraceToGround(samplePos)
-                    if pilePos then
-                        SpawnGroundPileParticle(pilePos + VectorRand() * 2, true)
+                    local groundPos = TraceToGround(samplePos)
+                    if groundPos then
+                        SpawnGroundPileParticle(groundPos + VectorRand() * 0.8, true)
                     end
                 end
             end
@@ -1963,17 +2033,13 @@ if CLIENT then
                 mask = MASK_SOLID_BRUSHONLY
             })
 
-            local pilePos = groundTrace.Hit and (groundTrace.HitPos + Vector(0, 0, 1)) or fallbackPos
-            local perPoint = math.Clamp(math.floor(targetVisualCount / 6), 3, 28)
-
-            for i = 1, 6 do
-                for j = 1, perPoint do
-                    SpawnVisualGroundAsh(pilePos, sizeScale, spreadRadius)
-                end
+            local groundPos = groundTrace.Hit and (groundTrace.HitPos + Vector(0, 0, 0.7)) or fallbackPos
+            for i = 1, 12 do
+                SpawnAshResidueParticle(groundPos + VectorRand() * 2.2, sizeScale)
             end
 
-            for i = 1, collectibleCount do
-                SpawnGroundPileParticle(pilePos + VectorRand() * spreadRadius, true)
+            for i = 1, 3 do
+                SpawnGroundPileParticle(groundPos + VectorRand() * 1.5, true)
             end
         end
     end
@@ -2202,9 +2268,13 @@ if CLIENT then
         if skeletonPoints then state.lastSkeleton = skeletonPoints end
 
         if nowRT >= (state.nextContourSampleTime or 0) then
-            local contourSamples = {}
+            local sampleLimit = 56
+            local sampleSpacing = math.Clamp(state.sizeScale * 5.5, 3.5, 8)
+            local sampleSpacingSqr = sampleSpacing * sampleSpacing
 
             for i = 1, 12 do
+                if #state.finalAshSamples >= sampleLimit then break end
+
                 local samplePos = SampleAshContourPoint(
                     ent,
                     state.contourMeshData,
@@ -2216,17 +2286,26 @@ if CLIENT then
                 )
 
                 if samplePos then
-                    contourSamples[#contourSamples + 1] = {
-                        worldPos = Vector(samplePos.x, samplePos.y, samplePos.z)
-                    }
+                    local localPos = ent:WorldToLocal(samplePos)
+                    local unique = true
+
+                    for _, existing in ipairs(state.finalAshSamples) do
+                        if existing.localPos and existing.localPos:DistToSqr(localPos) < sampleSpacingSqr then
+                            unique = false
+                            break
+                        end
+                    end
+
+                    if unique then
+                        state.finalAshSamples[#state.finalAshSamples + 1] = {
+                            worldPos = Vector(samplePos.x, samplePos.y, samplePos.z),
+                            localPos = Vector(localPos.x, localPos.y, localPos.z)
+                        }
+                    end
                 end
             end
 
-            if #contourSamples > 0 then
-                state.finalAshSamples = contourSamples
-            end
-
-            state.nextContourSampleTime = nowRT + 0.08
+            state.nextContourSampleTime = nowRT + 0.12
         end
 
         local fireIntensity = math.Clamp(1 - math.max(0, (progress - 0.3) / 0.7), 0, 1)
@@ -3768,23 +3847,25 @@ if CLIENT then
         local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
-        if isSuctionHeld then
-            SuctionWindReach = math.min(SuctionWindReach, suctionLength)
-        end
-
         if windTarget > 0 then
+            SuctionWindReach = math.min(SuctionWindReach, suctionLength)
             SuctionWindReach = math.Approach(SuctionWindReach, suctionLength, dt * 150)
-        else
-            SuctionWindReach = math.Approach(SuctionWindReach, 0, dt * 340)
         end
 
         local windLength = math.Clamp(SuctionWindReach, 0, 105)
         local windPath = suctionPath or SuctionWindData
-        if windLength > 0.5 or SuctionWindIntensity > 0.01 then
+        if windTarget > 0 or SuctionWindIntensity > 0.01 then
+            local visibleLength
+            if windTarget > 0 then
+                visibleLength = math.min(windLength, windPath and windPath.length or windLength)
+            else
+                visibleLength = windPath and windPath.length or windLength
+            end
+
             SuctionWindData = {
                 pos = suctionPath and muzzlePos or (windPath and windPath.pos or muzzlePos),
                 direction = suctionPath and aimVec or (windPath and windPath.direction or aimVec),
-                length = math.min(windLength, windPath and windPath.length or windLength),
+                length = visibleLength,
                 surfaceHit = windPath and windPath.surfaceHit or false,
                 hitPos = windPath and windPath.hitPos,
                 hitNormal = windPath and windPath.hitNormal,
@@ -3794,6 +3875,7 @@ if CLIENT then
             }
         else
             SuctionWindData = nil
+            SuctionWindReach = 0
         end
 
         if not isFiring and not isSuctionHeld then
