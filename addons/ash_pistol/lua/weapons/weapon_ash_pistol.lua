@@ -1011,28 +1011,31 @@ function SWEP:Holster()
             self.AshReloadEmitter:Finish()
             self.AshReloadEmitter = nil
         end
-        local heatEffect = self.AshNozzleHeatPCF
-        if heatEffect then
+        local visualEffects = {}
+        if self.AshNozzleHeatPCF then visualEffects[#visualEffects + 1] = self.AshNozzleHeatPCF end
+        for _, effect in ipairs(self.AshNozzleHeatPCFPrevious or {}) do visualEffects[#visualEffects + 1] = effect end
+        if self.AshSuctionWindPCF then visualEffects[#visualEffects + 1] = self.AshSuctionWindPCF end
+        if self.AshSuctionSurfacePCF then visualEffects[#visualEffects + 1] = self.AshSuctionSurfacePCF end
+        for _, effect in ipairs(self.AshSuctionWindPCFPrevious or {}) do visualEffects[#visualEffects + 1] = effect end
+        for _, effect in ipairs(visualEffects) do
             pcall(function()
-                if heatEffect:IsValid() then
-                    heatEffect:StopEmission(false, false, false)
+                if effect:IsValid() then
+                    effect:StopEmission(false, true, false)
                 end
             end)
         end
         self.AshNozzleHeatPCF = nil
-        self.AshNozzleHeatPCFViewModel = nil
+        self.AshNozzleHeatPCFPrevious = nil
+        self.AshNozzleHeatPCFStage = 0
+        self.AshNozzleHeatPCFAnchor = nil
         self.AshNozzleHeatPCFAttachment = nil
-        local windEffect = self.AshSuctionWindPCF
-        if windEffect then
-            pcall(function()
-                if windEffect:IsValid() then
-                    windEffect:StopEmission(false, false, false)
-                end
-            end)
-        end
         self.AshSuctionWindPCF = nil
-        self.AshSuctionWindPCFViewModel = nil
+        self.AshSuctionSurfacePCF = nil
+        self.AshSuctionWindPCFPrevious = nil
+        self.AshSuctionWindPCFAnchor = nil
         self.AshSuctionWindPCFAttachment = nil
+        self.AshSuctionSurfacePCFAnchor = nil
+        self.AshSuctionSurfacePCFAttachment = nil
     end
     self.AshHeatLastThink = CurTime()
     return true
@@ -1053,28 +1056,31 @@ function SWEP:OnRemove()
             self.AshReloadEmitter:Finish()
             self.AshReloadEmitter = nil
         end
-        local heatEffect = self.AshNozzleHeatPCF
-        if heatEffect then
+        local visualEffects = {}
+        if self.AshNozzleHeatPCF then visualEffects[#visualEffects + 1] = self.AshNozzleHeatPCF end
+        for _, effect in ipairs(self.AshNozzleHeatPCFPrevious or {}) do visualEffects[#visualEffects + 1] = effect end
+        if self.AshSuctionWindPCF then visualEffects[#visualEffects + 1] = self.AshSuctionWindPCF end
+        if self.AshSuctionSurfacePCF then visualEffects[#visualEffects + 1] = self.AshSuctionSurfacePCF end
+        for _, effect in ipairs(self.AshSuctionWindPCFPrevious or {}) do visualEffects[#visualEffects + 1] = effect end
+        for _, effect in ipairs(visualEffects) do
             pcall(function()
-                if heatEffect:IsValid() then
-                    heatEffect:StopEmission(false, true, false)
+                if effect:IsValid() then
+                    effect:StopEmission(false, true, false)
                 end
             end)
         end
         self.AshNozzleHeatPCF = nil
-        self.AshNozzleHeatPCFViewModel = nil
+        self.AshNozzleHeatPCFPrevious = nil
+        self.AshNozzleHeatPCFStage = 0
+        self.AshNozzleHeatPCFAnchor = nil
         self.AshNozzleHeatPCFAttachment = nil
-        local windEffect = self.AshSuctionWindPCF
-        if windEffect then
-            pcall(function()
-                if windEffect:IsValid() then
-                    windEffect:StopEmission(false, true, false)
-                end
-            end)
-        end
         self.AshSuctionWindPCF = nil
-        self.AshSuctionWindPCFViewModel = nil
+        self.AshSuctionSurfacePCF = nil
+        self.AshSuctionWindPCFPrevious = nil
+        self.AshSuctionWindPCFAnchor = nil
         self.AshSuctionWindPCFAttachment = nil
+        self.AshSuctionSurfacePCFAnchor = nil
+        self.AshSuctionSurfacePCFAttachment = nil
         if IsValid(self.AshWorldModel) then
             self.AshWorldModel:Remove()
             self.AshWorldModel = nil
@@ -1127,21 +1133,6 @@ if CLIENT then
         ))
         self.AshWorldModel:DrawModel()
 
-        if heat > 0.5 and self.DrawAshHeatIndicator then
-            local attachments = self.AshWorldModel:GetAttachments()
-            if attachments then
-                for _, info in pairs(attachments) do
-                    local name = string.lower(info.name or "")
-                    if string.find(name, "muzzle", 1, true) or string.find(name, "flash", 1, true) then
-                        local attachment = self.AshWorldModel:GetAttachment(info.id)
-                        if attachment and attachment.Pos and attachment.Ang then
-                            self:DrawAshHeatIndicator(attachment.Pos, attachment.Ang:Forward())
-                            break
-                        end
-                    end
-                end
-            end
-        end
     end
 
     local ashMat = Material("particle/smokesprites_0001")
@@ -1149,26 +1140,24 @@ if CLIENT then
     if smokeMat:IsError() then smokeMat = ashMat end
     local emberMat = Material("sprites/light_glow02_add")
     local heatWaveMat = Material("sprites/heatwave")
-    local suctionWindMat = Material("trails/smoke")
-    if suctionWindMat:IsError() then suctionWindMat = Material("trails/laser") end
-    if suctionWindMat:IsError() then suctionWindMat = Material("cable/blue_elec") end
-    if suctionWindMat:IsError() then suctionWindMat = emberMat end
-    local fireGlowMat = Material("effects/fire_cloud1")
-    if fireGlowMat:IsError() then
-        fireGlowMat = emberMat
-    end
-
     local AshNozzleHeatPCFReady = false
     local AshSuctionWindPCFReady = false
+    local AshSuctionSurfacePCFReady = false
+
     pcall(function()
         game.AddParticles("particles/ash_pistol_heat.pcf")
-        PrecacheParticleSystem("ash_pistol_nozzle_heat")
+        PrecacheParticleSystem("ash_pistol_nozzle_heat_warm")
+        PrecacheParticleSystem("ash_pistol_nozzle_heat_hot")
+        PrecacheParticleSystem("ash_pistol_nozzle_heat_overload")
         AshNozzleHeatPCFReady = true
     end)
+
     pcall(function()
         game.AddParticles("particles/ash_pistol_wind.pcf")
         PrecacheParticleSystem("ash_pistol_suction_wind")
+        PrecacheParticleSystem("ash_pistol_suction_surface")
         AshSuctionWindPCFReady = true
+        AshSuctionSurfacePCFReady = true
     end)
 
     local flameMats = {}
@@ -3327,40 +3316,6 @@ if CLIENT then
     local SuctionWindIntensity = 0
     local SuctionWindReach = 0
 
-    function SWEP:DrawAshHeatIndicator(pos, direction)
-        if not pos or not direction or direction:LengthSqr() < 0.01 then return end
-
-        local intensity = math.Clamp((self:GetAshVisualHeat() - 12) / 88, 0, 1)
-        if intensity <= 0.005 then return end
-
-        local forward = direction:GetNormalized()
-        local glowPos = pos - forward * 1.8
-        local glowSize = 5 + intensity * 12
-        local glowAlpha = math.floor(20 + intensity * 54)
-
-        render.SetMaterial(fireGlowMat)
-        render.DrawSprite(glowPos, glowSize * 2.2, glowSize * 2.2, Color(255, 54, 18, glowAlpha))
-
-        render.SetMaterial(emberMat)
-        render.DrawSprite(glowPos, glowSize, glowSize, Color(255, 106, 34, math.floor(glowAlpha * 0.72)))
-        render.DrawSprite(glowPos, glowSize * 0.34, glowSize * 0.34, Color(255, 208, 126, math.floor(glowAlpha * 0.88)))
-    end
-
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FirstPersonHeatIndicator", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox then return end
-
-        local ply = LocalPlayer()
-        if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() then return end
-
-        local weapon = ply:GetActiveWeapon()
-        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-        if not CachedMuzzlePosition or not CachedMuzzleDirection
-            or CachedMuzzleViewModel ~= ply:GetViewModel()
-            or RealTime() - CachedMuzzleTime > 0.06 then return end
-
-        weapon:DrawAshHeatIndicator(CachedMuzzlePosition, CachedMuzzleDirection)
-    end)
-
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
         if now - StreamImpactLast < 0.075 then return end
@@ -3449,6 +3404,38 @@ if CLIENT then
         end
 
         return nil
+    end
+
+    local function GetNozzleParticleAnchor(ply, weapon)
+        local viewModel = ply:GetViewModel()
+
+        if IsValid(viewModel) and not ply:ShouldDrawLocalPlayer() then
+            local attachmentId = CachedMuzzleViewModel == viewModel and CachedMuzzleAttachmentID or nil
+            if not attachmentId or attachmentId <= 0 then
+                local _, foundId = FindViewModelMuzzleAttachment(viewModel)
+                attachmentId = foundId
+            end
+            if attachmentId and attachmentId > 0 then
+                return viewModel, attachmentId, true
+            end
+        end
+
+        local worldModel = weapon.AshWorldModel
+        if IsValid(worldModel) then
+            local _, attachmentId = FindViewModelMuzzleAttachment(worldModel)
+            if attachmentId and attachmentId > 0 then
+                return worldModel, attachmentId, false
+            end
+        end
+
+        if IsValid(viewModel) then
+            local _, attachmentId = FindViewModelMuzzleAttachment(viewModel)
+            if attachmentId and attachmentId > 0 then
+                return viewModel, attachmentId, true
+            end
+        end
+
+        return nil, nil, false
     end
 
     hook.Add("PreDrawViewModel", "AshPistol_HeatTintViewModel", function(vm, ply, weapon)
@@ -3742,11 +3729,36 @@ if CLIENT then
         return pathData
     end
 
+    local function RetireNozzleHeatPCF(weapon)
+        local effect = weapon.AshNozzleHeatPCF
+        if effect then
+            pcall(function()
+                if effect:IsValid() then
+                    effect:StopEmission(false, false, false)
+                    weapon.AshNozzleHeatPCFPrevious = weapon.AshNozzleHeatPCFPrevious or {}
+                    weapon.AshNozzleHeatPCFPrevious[#weapon.AshNozzleHeatPCFPrevious + 1] = effect
+                end
+            end)
+        end
+
+        weapon.AshNozzleHeatPCF = nil
+        weapon.AshNozzleHeatPCFStage = 0
+        weapon.AshNozzleHeatPCFAnchor = nil
+        weapon.AshNozzleHeatPCFAttachment = nil
+    end
+
     local function StopNozzleHeatPCF(weapon, removeAll)
         if not IsValid(weapon) then return end
 
-        local effect = weapon.AshNozzleHeatPCF
-        if effect then
+        local effects = {}
+        if weapon.AshNozzleHeatPCF then
+            effects[#effects + 1] = weapon.AshNozzleHeatPCF
+        end
+        for _, effect in ipairs(weapon.AshNozzleHeatPCFPrevious or {}) do
+            effects[#effects + 1] = effect
+        end
+
+        for _, effect in ipairs(effects) do
             pcall(function()
                 if effect:IsValid() then
                     effect:StopEmission(false, removeAll and true or false, false)
@@ -3755,22 +3767,71 @@ if CLIENT then
         end
 
         weapon.AshNozzleHeatPCF = nil
-        weapon.AshNozzleHeatPCFViewModel = nil
+        weapon.AshNozzleHeatPCFPrevious = nil
+        weapon.AshNozzleHeatPCFStage = 0
+        weapon.AshNozzleHeatPCFAnchor = nil
         weapon.AshNozzleHeatPCFAttachment = nil
     end
 
-    local function UpdateNozzleHeatPCF(weapon, viewModel, attachmentId, heatRatio)
-        if not AshNozzleHeatPCFReady then
-            StopNozzleHeatPCF(weapon, false)
+    local function CleanRetiredNozzleHeatPCF(weapon)
+        local effects = weapon.AshNozzleHeatPCFPrevious
+        if not effects then return end
+
+        for i = #effects, 1, -1 do
+            local finished = false
+            local ok = pcall(function()
+                finished = not effects[i]:IsValid() or effects[i]:IsFinished()
+            end)
+            if not ok or finished then
+                table.remove(effects, i)
+            end
+        end
+
+        if #effects == 0 then
+            weapon.AshNozzleHeatPCFPrevious = nil
+        end
+    end
+
+    local function GetNozzleHeatStage(weapon, heatRatio)
+        local stage = weapon.AshNozzleHeatPCFStage or 0
+
+        if stage == 0 then
+            if heatRatio >= 0.11 then stage = 1 end
+        elseif stage == 1 then
+            if heatRatio >= 0.46 then
+                stage = 2
+            elseif heatRatio < 0.06 then
+                stage = 0
+            end
+        elseif stage == 2 then
+            if heatRatio >= 0.79 then
+                stage = 3
+            elseif heatRatio < 0.37 then
+                stage = 1
+            end
+        elseif stage == 3 and heatRatio < 0.68 then
+            stage = 2
+        end
+
+        return stage
+    end
+
+    local function UpdateNozzleHeatPCF(weapon, anchor, attachmentId, heatRatio, isViewModel)
+        if not AshNozzleHeatPCFReady or not IsValid(anchor) or not attachmentId or attachmentId <= 0 then
+            RetireNozzleHeatPCF(weapon)
+            CleanRetiredNozzleHeatPCF(weapon)
             return
         end
 
-        if heatRatio < 0.44 or not IsValid(viewModel) or not attachmentId or attachmentId <= 0 then
-            StopNozzleHeatPCF(weapon, false)
+        CleanRetiredNozzleHeatPCF(weapon)
+
+        local stage = GetNozzleHeatStage(weapon, heatRatio)
+        if stage == 0 then
+            if weapon.AshNozzleHeatPCF then
+                RetireNozzleHeatPCF(weapon)
+            end
             return
         end
-
-        if heatRatio < 0.62 then return end
 
         local current = weapon.AshNozzleHeatPCF
         local valid = false
@@ -3780,62 +3841,119 @@ if CLIENT then
             end)
         end
 
-        if valid and weapon.AshNozzleHeatPCFViewModel == viewModel
+        if valid and weapon.AshNozzleHeatPCFStage == stage
+            and weapon.AshNozzleHeatPCFAnchor == anchor
             and weapon.AshNozzleHeatPCFAttachment == attachmentId then
             return
         end
 
-        StopNozzleHeatPCF(weapon, true)
+        RetireNozzleHeatPCF(weapon)
+
+        local names = {
+            "ash_pistol_nozzle_heat_warm",
+            "ash_pistol_nozzle_heat_hot",
+            "ash_pistol_nozzle_heat_overload"
+        }
 
         local ok, effect = pcall(function()
-            return CreateParticleSystem(viewModel, "ash_pistol_nozzle_heat", PATTACH_POINT_FOLLOW, attachmentId)
+            return CreateParticleSystem(anchor, names[stage], PATTACH_POINT_FOLLOW, attachmentId)
         end)
 
-        if ok and effect then
-            local attached = pcall(function()
-                if effect:IsValid() then
-                    effect:SetIsViewModelEffect(true)
-                end
-            end)
+        if not ok or not effect then return end
 
-            if attached then
-                weapon.AshNozzleHeatPCF = effect
-                weapon.AshNozzleHeatPCFViewModel = viewModel
-                weapon.AshNozzleHeatPCFAttachment = attachmentId
+        local attached = pcall(function()
+            if effect:IsValid() then
+                effect:SetIsViewModelEffect(isViewModel and true or false)
             end
+        end)
+
+        if attached then
+            weapon.AshNozzleHeatPCF = effect
+            weapon.AshNozzleHeatPCFStage = stage
+            weapon.AshNozzleHeatPCFAnchor = anchor
+            weapon.AshNozzleHeatPCFAttachment = attachmentId
+        else
+            pcall(function()
+                effect:StopEmission(false, true, false)
+            end)
         end
     end
 
     local function StopSuctionWindPCF(weapon, removeAll)
         if not IsValid(weapon) then return end
 
-        local effect = weapon.AshSuctionWindPCF
-        if effect then
-            pcall(function()
-                if effect:IsValid() then
-                    effect:StopEmission(false, removeAll and true or false, false)
-                end
-            end)
+        local effects = {}
+        if weapon.AshSuctionWindPCF then effects[#effects + 1] = weapon.AshSuctionWindPCF end
+        if weapon.AshSuctionSurfacePCF then effects[#effects + 1] = weapon.AshSuctionSurfacePCF end
+
+        for _, effect in ipairs(weapon.AshSuctionWindPCFPrevious or {}) do
+            effects[#effects + 1] = effect
+        end
+
+        for _, effect in ipairs(effects) do
+            if effect then
+                pcall(function()
+                    if effect:IsValid() then
+                        effect:StopEmission(false, removeAll and true or false, false)
+                    end
+                end)
+            end
         end
 
         weapon.AshSuctionWindPCF = nil
-        weapon.AshSuctionWindPCFViewModel = nil
+        weapon.AshSuctionSurfacePCF = nil
+        weapon.AshSuctionWindPCFPrevious = nil
+        weapon.AshSuctionWindPCFAnchor = nil
         weapon.AshSuctionWindPCFAttachment = nil
+        weapon.AshSuctionSurfacePCFAnchor = nil
+        weapon.AshSuctionSurfacePCFAttachment = nil
     end
 
-    local function UpdateSuctionWindPCF(weapon, viewModel, attachmentId, data)
-        if not AshSuctionWindPCFReady or not data or data.intensity < 0.12
-            or data.length < 8 or not data.pos or not data.direction
-            or not IsValid(viewModel) or not attachmentId or attachmentId <= 0 then
-            StopSuctionWindPCF(weapon, false)
-            return
+    local function RetireSuctionWindPCF(weapon, field)
+        local effect = weapon[field]
+        if not effect then return end
+
+        pcall(function()
+            if effect:IsValid() then
+                effect:StopEmission(false, false, false)
+                weapon.AshSuctionWindPCFPrevious = weapon.AshSuctionWindPCFPrevious or {}
+                weapon.AshSuctionWindPCFPrevious[#weapon.AshSuctionWindPCFPrevious + 1] = effect
+            end
+        end)
+
+        weapon[field] = nil
+        if field == "AshSuctionWindPCF" then
+            weapon.AshSuctionWindPCFAnchor = nil
+            weapon.AshSuctionWindPCFAttachment = nil
+        else
+            weapon.AshSuctionSurfacePCFAnchor = nil
+            weapon.AshSuctionSurfacePCFAttachment = nil
+        end
+    end
+
+    local function CleanRetiredSuctionWindPCF(weapon)
+        local effects = weapon.AshSuctionWindPCFPrevious
+        if not effects then return end
+
+        for i = #effects, 1, -1 do
+            local finished = false
+            local ok = pcall(function()
+                finished = not effects[i]:IsValid() or effects[i]:IsFinished()
+            end)
+            if not ok or finished then
+                table.remove(effects, i)
+            end
         end
 
-        local direction = data.direction:GetNormalized()
-        local endPosition = data.pos + direction * math.Clamp(data.length, 8, 105)
-        local flowForward = -direction
-        local flowAngle = flowForward:Angle()
-        local current = weapon.AshSuctionWindPCF
+        if #effects == 0 then
+            weapon.AshSuctionWindPCFPrevious = nil
+        end
+    end
+
+    local function EnsureSuctionWindPCF(weapon, field, effectName, anchor, attachmentId, isViewModel)
+        local current = weapon[field]
+        local anchorField = field == "AshSuctionWindPCF" and "AshSuctionWindPCFAnchor" or "AshSuctionSurfacePCFAnchor"
+        local attachmentField = field == "AshSuctionWindPCF" and "AshSuctionWindPCFAttachment" or "AshSuctionSurfacePCFAttachment"
         local valid = false
 
         if current then
@@ -3844,78 +3962,114 @@ if CLIENT then
             end)
         end
 
-        if not valid or weapon.AshSuctionWindPCFViewModel ~= viewModel
-            or weapon.AshSuctionWindPCFAttachment ~= attachmentId then
-            StopSuctionWindPCF(weapon, true)
-
-            local ok, effect = pcall(function()
-                return CreateParticleSystem(viewModel, "ash_pistol_suction_wind", PATTACH_POINT_FOLLOW, attachmentId)
-            end)
-
-            if not ok or not effect then return end
-
-            local attached = pcall(function()
-                if effect:IsValid() then
-                    effect:SetIsViewModelEffect(true)
-                end
-            end)
-
-            if not attached then
-                pcall(function()
-                    effect:StopEmission(false, true, false)
-                end)
-                return
-            end
-
-            weapon.AshSuctionWindPCF = effect
-            weapon.AshSuctionWindPCFViewModel = viewModel
-            weapon.AshSuctionWindPCFAttachment = attachmentId
-            current = effect
+        if valid and weapon[anchorField] == anchor and weapon[attachmentField] == attachmentId then
+            return current
         end
 
-        pcall(function()
-            if current:IsValid() then
-                current:SetControlPoint(1, endPosition)
-                current:SetControlPointOrientation(1, flowForward, flowAngle:Right(), flowAngle:Up())
-                current:SetSortOrigin(data.pos)
+        RetireSuctionWindPCF(weapon, field)
+
+        local ok, effect = pcall(function()
+            return CreateParticleSystem(anchor, effectName, PATTACH_POINT_FOLLOW, attachmentId)
+        end)
+
+        if not ok or not effect then return nil end
+
+        local attached = pcall(function()
+            if effect:IsValid() then
+                effect:SetIsViewModelEffect(isViewModel and true or false)
             end
         end)
+
+        if not attached then
+            pcall(function()
+                effect:StopEmission(false, true, false)
+            end)
+            return nil
+        end
+
+        weapon[field] = effect
+        weapon[anchorField] = anchor
+        weapon[attachmentField] = attachmentId
+        return effect
     end
 
-    local function SpawnNozzleHeatParticles(pos, direction, ply, heatRatio)
-        local emitter = GetPersistentAshEmitter()
-        if not emitter then return end
+    local function UpdateSuctionWindPCF(weapon, anchor, attachmentId, isViewModel, data)
+        CleanRetiredSuctionWindPCF(weapon)
 
-        local forward = direction:GetNormalized()
-        local orientation = forward:Angle()
-        local right = orientation:Right()
-        local up = orientation:Up()
-        local count = heatRatio > 0.78 and 2 or 1
+        if not AshSuctionWindPCFReady or not IsValid(anchor) or not attachmentId or attachmentId <= 0
+            or not data or not data.pos or not data.direction
+            or data.length < 5 or data.intensity < 0.035 then
+            StopSuctionWindPCF(weapon, false)
+            return
+        end
 
-        for i = 1, count do
-            local spawnPos = pos - forward * math.Rand(1, 3)
-                + right * math.Rand(-0.8, 0.8)
-                + up * math.Rand(-0.8, 0.8)
-            local material = math.random() > 0.38 and emberMat or fireGlowMat
-            local particle = emitter:Add(material, spawnPos)
-            if particle then
-                particle:SetVelocity(
-                    up * math.Rand(8, 19)
-                    - forward * math.Rand(1, 6)
-                    + VectorRand() * math.Rand(0.4, 1.8)
-                    + ply:GetVelocity() * 0.035
-                )
-                particle:SetDieTime(math.Rand(0.28, 0.52))
-                particle:SetStartAlpha(math.Rand(165, 225))
-                particle:SetEndAlpha(0)
-                particle:SetStartSize(math.Rand(1.35, 2.5) * (0.7 + heatRatio * 0.45))
-                particle:SetEndSize(math.Rand(0.1, 0.45))
-                particle:SetRoll(math.Rand(0, 360))
-                particle:SetRollDelta(math.Rand(-1.1, 1.1))
-                particle:SetColor(255, math.random(92, 154), math.random(24, 58))
-                particle:SetGravity(Vector(0, 0, 3))
-                particle:SetAirResistance(12)
+        local direction = data.direction:GetNormalized()
+        local endpoint = data.pos + direction * math.Clamp(data.length, 5, 105)
+        local flow = -direction
+        local flowAngle = flow:Angle()
+
+        local wind = EnsureSuctionWindPCF(
+            weapon,
+            "AshSuctionWindPCF",
+            "ash_pistol_suction_wind",
+            anchor,
+            attachmentId,
+            isViewModel
+        )
+
+        if wind then
+            pcall(function()
+                if wind:IsValid() then
+                    wind:SetControlPoint(1, endpoint)
+                    wind:SetControlPointOrientation(1, flow, flowAngle:Right(), flowAngle:Up())
+                    wind:SetSortOrigin(data.pos)
+                end
+            end)
+        end
+
+        if AshSuctionSurfacePCFReady and data.surfaceHit and data.hitPos and data.hitNormal
+            and data.intensity > 0.08 then
+            local normal = data.hitNormal:GetNormalized()
+            local slide = direction - normal * direction:Dot(normal)
+
+            if slide:LengthSqr() < 0.01 then
+                slide = flowAngle:Right() - normal * flowAngle:Right():Dot(normal)
             end
+            if slide:LengthSqr() < 0.01 then
+                slide = Vector(0, 0, 1) - normal * normal.z
+            end
+
+            if slide:LengthSqr() > 0.01 then
+                slide:Normalize()
+                local side = normal:Cross(slide)
+                if side:LengthSqr() > 0.01 then
+                    side:Normalize()
+                    local surface = EnsureSuctionWindPCF(
+                        weapon,
+                        "AshSuctionSurfacePCF",
+                        "ash_pistol_suction_surface",
+                        anchor,
+                        attachmentId,
+                        isViewModel
+                    )
+
+                    if surface then
+                        pcall(function()
+                            if surface:IsValid() then
+                                surface:SetControlPoint(1, data.hitPos + normal * 1.5)
+                                surface:SetControlPointOrientation(1, slide, side, normal)
+                                surface:SetSortOrigin(data.hitPos)
+                            end
+                        end)
+                    end
+                else
+                    RetireSuctionWindPCF(weapon, "AshSuctionSurfacePCF")
+                end
+            else
+                RetireSuctionWindPCF(weapon, "AshSuctionSurfacePCF")
+            end
+        else
+            RetireSuctionWindPCF(weapon, "AshSuctionSurfacePCF")
         end
     end
 
@@ -3985,6 +4139,7 @@ if CLIENT then
                 LastStreamWeapon:StopFlameSound()
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
+                StopSuctionWindPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = nil
             StreamFiringUntil = 0
@@ -4016,6 +4171,7 @@ if CLIENT then
                 LastStreamWeapon:StopFlameSound()
                 LastStreamWeapon:StopSuctionSound()
                 StopNozzleHeatPCF(LastStreamWeapon, true)
+                StopSuctionWindPCF(LastStreamWeapon, true)
             end
             LastStreamWeapon = wep
         end
@@ -4123,14 +4279,8 @@ if CLIENT then
         local heatRatio = math.Clamp((nozzleHeat - 30) / 70, 0, 1)
         heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
 
-        local viewModel = ply:GetViewModel()
-        local nozzleAttachmentId = CachedMuzzleViewModel == viewModel and CachedMuzzleAttachmentID or nil
-        UpdateNozzleHeatPCF(wep, viewModel, nozzleAttachmentId, heatRatio)
-
-        if heatRatio > 0.16 and nowRT >= (wep.AshHeatParticleNext or 0) then
-            wep.AshHeatParticleNext = nowRT + Lerp(heatRatio, 0.24, 0.075)
-            SpawnNozzleHeatParticles(muzzlePos, aimVec, ply, heatRatio)
-        end
+        local nozzleEntity, nozzleAttachmentId, nozzleIsViewModel = GetNozzleParticleAnchor(ply, wep)
+        UpdateNozzleHeatPCF(wep, nozzleEntity, nozzleAttachmentId, heatRatio, nozzleIsViewModel)
 
         local reloadGlow = reloadFill * (0.32 + math.sin(nowRT * 9) * 0.12)
         local lightTarget = math.max(isFiring and 1 or isSuctionHeld and 0.78 or heatRatio * 0.22, reloadGlow)
@@ -4149,31 +4299,6 @@ if CLIENT then
                 nozzleLight.Decay = 1250
                 nozzleLight.Size = (isFiring and 190 or isSuctionHeld and 165 or reloadFill > 0.01 and 112 or 56 + heatRatio * 48) * math.max(wep.AshNozzleLight, 0.2)
                 nozzleLight.DieTime = CurTime() + 0.075
-            end
-        end
-
-        if heatRatio > 0.04 and nowRT >= (wep.AshSteamNext or 0) then
-            wep.AshSteamNext = nowRT + Lerp(heatRatio, 0.36, 0.14)
-            local steamEmitter = GetPersistentAshEmitter()
-            if steamEmitter then
-                local steam = steamEmitter:Add(smokeMat, muzzlePos - aimVec * math.Rand(2, 7) + VectorRand() * 1.5)
-                if steam then
-                    steam:SetVelocity(
-                        aimVec * -math.Rand(5, 15)
-                        + Vector(0, 0, math.Rand(15, 26))
-                        + ply:GetVelocity() * 0.06
-                        + VectorRand() * 3
-                    )
-                    steam:SetDieTime(math.Rand(1.05, 1.5))
-                    steam:SetStartAlpha(math.Rand(32, 48) * heatRatio)
-                    steam:SetEndAlpha(0)
-                    steam:SetStartSize(math.Rand(6, 9) + heatRatio * 4)
-                    steam:SetEndSize(math.Rand(24, 36) + heatRatio * 9)
-                    local soot = math.floor(heatRatio * 24)
-                    steam:SetColor(166 - soot, 168 - soot, 169 - soot)
-                    steam:SetGravity(Vector(0, 0, 10))
-                    steam:SetAirResistance(25)
-                end
             end
         end
 
@@ -4214,7 +4339,7 @@ if CLIENT then
             SuctionWindReach = 0
         end
 
-        UpdateSuctionWindPCF(wep, viewModel, nozzleAttachmentId, SuctionWindData)
+        UpdateSuctionWindPCF(wep, nozzleEntity, nozzleAttachmentId, nozzleIsViewModel, SuctionWindData)
 
         if not isFiring and not isSuctionHeld then
             StreamAimVector = nil
@@ -4517,171 +4642,6 @@ if CLIENT then
                 end
             end
         end
-    end)
-
-    hook.Add("PostDrawTranslucentRenderables", "AshPistol_SuctionWind", function(bDrawingDepth, bDrawingSkybox)
-        if bDrawingDepth or bDrawingSkybox or not SuctionWindData then return end
-
-        local now = RealTime()
-        local data = SuctionWindData
-        if data.untilTime <= now then
-            SuctionWindData = nil
-            return
-        end
-
-        local pos = data.pos
-        local direction = data.direction
-        if not pos or not direction or direction:LengthSqr() < 0.1 then return end
-
-        local length = math.Clamp(data.length or 0, 0, 105)
-        local hasSurfaceContact = data.surfaceHit and data.hitPos and data.hitNormal
-
-        local angle = direction:Angle()
-        local right = angle:Right()
-        local up = angle:Up()
-        local intensity = math.Clamp(data.intensity or 0, 0, 1)
-        local fade = math.Clamp((data.untilTime - now) / 0.16, 0, 1) * intensity
-        if fade <= 0.005 then return end
-        local scroll = (now * -2.4) % 1000
-
-        local function DrawSurfaceContact()
-            if not hasSurfaceContact then return end
-
-            local normal = data.hitNormal:GetNormalized()
-            local slide = direction - normal * direction:Dot(normal)
-
-            if slide:LengthSqr() < 0.01 then
-                slide = right - normal * right:Dot(normal)
-            end
-            if slide:LengthSqr() < 0.01 then
-                slide = Vector(0, 0, 1) - normal * normal.z
-            end
-            if slide:LengthSqr() < 0.01 then return end
-            slide:Normalize()
-
-            local side = normal:Cross(slide)
-            if side:LengthSqr() < 0.01 then return end
-            side:Normalize()
-
-            render.SetMaterial(suctionWindMat)
-
-            for strand = 1, 4 do
-                local phase = now * 2.5 + strand * math.pi * 0.5
-                local sign = strand % 2 == 0 and -1 or 1
-                render.StartBeam(6)
-
-                for step = 0, 5 do
-                    local t = step / 5
-                    local along = (t - 0.5) * (26 + strand * 3)
-                    local wave = math.sin(t * 4.2 + phase) * (2.5 + strand * 0.45)
-                    local point = data.hitPos + normal * 1.8 + slide * (along + math.sin(phase) * 3)
-                        + side * (wave + sign * strand * 1.7)
-                    local width = 0.2 + math.sin(t * math.pi) * (1.1 + strand * 0.22)
-                    local alpha = math.floor((24 + math.sin(t * math.pi) * 62) * fade)
-                    render.AddBeam(point, width, scroll + t * 1.4 + strand * 0.2, Color(210, 229, 241, alpha))
-                end
-
-                render.EndBeam()
-            end
-        end
-
-        if length <= 0.05 then
-            DrawSurfaceContact()
-            return
-        end
-
-        render.SetMaterial(suctionWindMat)
-
-        local primarySpan = 92
-        local primaryReach = math.min(length, primarySpan)
-        local primaryProgress = primaryReach / primarySpan
-
-        for strand = 1, 5 do
-            local phase = now * 2.6 + strand * math.pi * 0.4
-            render.StartBeam(9)
-
-            for step = 0, 8 do
-                local t = step / 8 * primaryProgress
-                local distance = t * primarySpan
-                local angleOffset = phase + t * 5.8
-                local pulse = 0.84 + math.sin(now * 5.2 + t * 8 + strand) * 0.16
-                local radius = (0.8 + t * 11.5) * pulse
-                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local turbulence = right * math.sin(now * 3.1 + t * 11 + strand * 2) * (t * 2.2)
-                    + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
-                local point = GetEffectPathPoint(data, distance) + radial * radius + turbulence
-                local shape = math.sin(t * math.pi)
-                local width = (0.55 + shape * 4.2) * (1 - t * 0.55)
-                local alpha = math.floor((22 + shape * 58) * fade)
-                render.AddBeam(point, width, scroll + t * 2.1 + strand * 0.13, Color(205, 224, 238, alpha))
-            end
-
-            render.EndBeam()
-        end
-
-        local secondarySpan = 82
-        local secondaryReach = math.min(length, secondarySpan)
-        local secondaryProgress = secondaryReach / secondarySpan
-
-        for strand = 1, 3 do
-            local phase = now * -2.1 + strand * math.pi * 0.67
-            render.StartBeam(7)
-
-            for step = 0, 6 do
-                local t = step / 6 * secondaryProgress
-                local distance = t * secondarySpan
-                local angleOffset = phase + t * 4.9
-                local radius = 0.9 + t * 9.5
-                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local point = GetEffectPathPoint(data, distance) + radial * radius
-                local shape = math.sin(t * math.pi)
-                local width = (0.35 + shape * 2.1) * (1 - t * 0.6)
-                local alpha = math.floor((14 + shape * 38) * fade)
-                render.AddBeam(point, width, scroll + t * 1.7 + strand * 0.29, Color(235, 242, 248, alpha))
-            end
-
-            render.EndBeam()
-        end
-
-        for i = 1, 9 do
-            local phase = (now * 0.78 + i * 0.137) % 1
-            local t = 1 - phase
-            local distance = t * math.min(length, 88)
-            local shapeT = distance / 88
-            local angleOffset = now * 3.1 + i * 2.399 + shapeT * 4.2
-            local radius = 1 + shapeT * 10
-            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-            local point = GetEffectPathPoint(data, distance) + radial * radius
-            local startDistance = math.max(0, distance - 4)
-            local endDistance = math.min(length, distance + 2)
-            local inner = GetEffectPathPoint(data, startDistance) + radial * (radius - 1.2)
-            local outer = GetEffectPathPoint(data, endDistance) + radial * (radius + 1.2)
-            local alpha = math.floor((62 + 68 * (1 - t)) * fade)
-
-            render.StartBeam(3)
-                render.AddBeam(inner, 0.2, scroll + i, Color(215, 232, 242, 0))
-                render.AddBeam(point, 2.1, scroll + i + 0.5, Color(225, 238, 246, alpha))
-                render.AddBeam(outer, 0.2, scroll + i + 1, Color(215, 232, 242, 0))
-            render.EndBeam()
-        end
-
-        render.SetMaterial(smokeMat)
-
-        for i = 1, 8 do
-            local phase = (now * 0.24 + i * 0.125) % 1
-            local t = 1 - phase
-            local distance = t * math.min(length, 78)
-            local shapeT = distance / 78
-            local angleOffset = now * 2.2 + i * 2.399
-            local radius = 1 + shapeT * 9
-            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-            local puffPos = GetEffectPathPoint(data, distance) + radial * radius
-            local size = 3 + shapeT * 7
-            local alpha = math.floor((10 + shapeT * 24) * fade)
-            render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
-        end
-
-        DrawSurfaceContact()
     end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_HeatHaze", function(bDrawingDepth, bDrawingSkybox)
