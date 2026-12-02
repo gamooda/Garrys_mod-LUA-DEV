@@ -775,14 +775,25 @@ function SWEP:PrimaryAttack()
 
             local owner = self:GetOwner()
             if IsValid(owner) then
-                local soundPath = "ambient/gas/steam2.wav"
-                owner:StopSound(soundPath)
-                owner:EmitSound(soundPath, 68, 92, 0.7, CHAN_WEAPON)
-                timer.Simple(0.9, function()
-                    if IsValid(owner) then
-                        owner:StopSound(soundPath)
-                    end
-                end)
+                if self.AshOverheatSoundPatch then
+                    self.AshOverheatSoundPatch:Stop()
+                    self.AshOverheatSoundPatch = nil
+                end
+
+                local soundPatch = CreateSound(owner, "ambient/gas/steam_loop1.wav")
+                if soundPatch then
+                    self.AshOverheatSoundPatch = soundPatch
+                    soundPatch:PlayEx(0.68, 92)
+                    timer.Simple(2.35, function()
+                        soundPatch:FadeOut(0.55)
+                        timer.Simple(0.6, function()
+                            soundPatch:Stop()
+                            if IsValid(self) and self.AshOverheatSoundPatch == soundPatch then
+                                self.AshOverheatSoundPatch = nil
+                            end
+                        end)
+                    end)
+                end
             end
         end
     end
@@ -920,7 +931,9 @@ function SWEP:Reload()
 
     self:DefaultReload(ACT_VM_RELOAD)
 
-    local duration = 2.4
+    local duration = 2.65
+    self.AshReloadAnimStart = CurTime()
+    self.AshReloadAnimDuration = duration
 
     if CLIENT then
         local owner = self:GetOwner()
@@ -930,22 +943,25 @@ function SWEP:Reload()
             if sequence < 0 then
                 sequence = viewModel:LookupSequence("@IR_reload")
             end
+            if sequence < 0 then
+                sequence = viewModel:LookupSequence("reload")
+            end
+            if sequence < 0 then
+                sequence = viewModel:LookupSequence("reload_empty")
+            end
 
             if sequence >= 0 then
                 viewModel:ResetSequence(sequence)
                 viewModel:SetCycle(0)
-                viewModel:SetPlaybackRate(1)
-                duration = math.max(duration, viewModel:SequenceDuration())
-            else
-                local fallbackSequence = viewModel:SelectWeightedSequence(ACT_VM_RELOAD)
-                if fallbackSequence >= 0 then
-                    viewModel:ResetSequence(fallbackSequence)
-                    viewModel:SetCycle(0)
-                    viewModel:SetPlaybackRate(1)
-                    duration = math.max(duration, viewModel:SequenceDuration())
-                end
+                local sequenceDuration = math.max(viewModel:SequenceDuration(), 0.1)
+                viewModel:SetPlaybackRate(math.Clamp(sequenceDuration / duration, 0.65, 1.05))
             end
         end
+    end
+
+    local owner = self:GetOwner()
+    if IsValid(owner) then
+        owner:SetAnimation(PLAYER_RELOAD)
     end
 
     local nextFire = math.max(self:GetNextPrimaryFire(), CurTime() + duration)
@@ -958,6 +974,8 @@ end
 function SWEP:Holster()
     self.AshInputMode = nil
     self.AshReloadingUntil = nil
+    self.AshReloadAnimStart = nil
+    self.AshReloadAnimDuration = nil
     self.AshHeatLastThink = CurTime()
     if CLIENT then
         self:StopFlameSound()
@@ -967,6 +985,10 @@ function SWEP:Holster()
 end
 
 function SWEP:OnRemove()
+    if self.AshOverheatSoundPatch then
+        self.AshOverheatSoundPatch:Stop()
+        self.AshOverheatSoundPatch = nil
+    end
     if CLIENT then
         self:StopFlameSound()
         self:StopSuctionSound()
@@ -975,6 +997,40 @@ function SWEP:OnRemove()
             self.AshWorldModel = nil
         end
     end
+end
+
+function SWEP:CalcViewModelView(viewModel, oldPosition, oldAngles, position, angles)
+    if not self.AshReloadAnimStart or not self.AshReloadAnimDuration then
+        return position, angles
+    end
+
+    local progress = math.Clamp((CurTime() - self.AshReloadAnimStart) / self.AshReloadAnimDuration, 0, 1)
+    if progress >= 1 then
+        self.AshReloadAnimStart = nil
+        self.AshReloadAnimDuration = nil
+        return position, angles
+    end
+
+    local lower = math.Clamp(progress / 0.2, 0, 1)
+    lower = lower * lower * (3 - 2 * lower)
+    local raise = math.Clamp((progress - 0.72) / 0.28, 0, 1)
+    raise = raise * raise * (3 - 2 * raise)
+    local movement = lower * (1 - raise)
+    local workPhase = math.Clamp((progress - 0.2) / 0.52, 0, 1)
+    local handMotion = math.sin(workPhase * math.pi * 4) * math.sin(workPhase * math.pi) * movement
+
+    local resultPosition = position
+        - angles:Forward() * (3.5 * movement)
+        + angles:Right() * (4.8 * movement + handMotion * 1.1)
+        - angles:Up() * (7.5 * movement)
+
+    local resultAngles = Angle(
+        angles.p + 7 * movement + handMotion * 1.4,
+        angles.y - 8 * movement + handMotion * 1.8,
+        angles.r + 13 * movement + handMotion * 2.8
+    )
+
+    return resultPosition, resultAngles
 end
 
 if CLIENT then
@@ -1014,9 +1070,9 @@ if CLIENT then
         local heat = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
         local heatRatio = heat / 100
         self.AshWorldModel:SetColor(Color(
-            255,
-            math.floor(Lerp(heatRatio, 255, 58)),
-            math.floor(Lerp(heatRatio, 255, 34)),
+            math.floor(Lerp(heatRatio, 255, 255)),
+            math.floor(Lerp(heatRatio, 255, 42)),
+            math.floor(Lerp(heatRatio, 255, 20)),
             255
         ))
         self.AshWorldModel:DrawModel()
@@ -3169,32 +3225,37 @@ if CLIENT then
         local right = angle:Right()
         local up = angle:Up()
         local heatRatio = heat / 100
-        local colorGreen = math.floor(Lerp(heatRatio, 178, 38))
-        local colorBlue = math.floor(Lerp(heatRatio, 66, 12))
-        local pulse = 0.88 + math.sin(RealTime() * 8) * 0.12 * heatRatio
+        local red = math.floor(Lerp(heatRatio, 255, 255))
+        local green = math.floor(Lerp(heatRatio, 190, 48))
+        local blue = math.floor(Lerp(heatRatio, 105, 18))
+        local pulse = 0.9 + math.sin(RealTime() * 7.5) * 0.1 * heatRatio
+        local ringRadius = 4.5 + heatRatio * 1.1
+        local ringWidth = 1.4 + heatRatio * 3.2
+        local ringPos = pos - forward * 2.6
 
         render.SetMaterial(emberMat)
-
-        for i = 0, 7 do
-            local segmentHeat = math.Clamp((heat - i * 12.5) / 12.5, 0, 1)
-            if segmentHeat > 0 then
-                local ringAngle = i * math.pi * 0.25
-                local ringOffset = right * math.cos(ringAngle) * 5 + up * math.sin(ringAngle) * 5
-                local dotPos = pos - forward * 2.2 + ringOffset
-                local brightness = segmentHeat * pulse
-                local size = 2.2 + brightness * 3.2
-                render.DrawSprite(dotPos, size, size, Color(255, colorGreen, colorBlue, math.floor(90 + brightness * 165)))
-            end
+        render.StartBeam(33)
+        for i = 0, 32 do
+            local theta = i / 32 * math.pi * 2
+            local ringPoint = ringPos
+                + right * math.cos(theta) * ringRadius
+                + up * math.sin(theta) * ringRadius
+            render.AddBeam(ringPoint, ringWidth, i / 32 * 2, Color(red, green, blue, math.floor((105 + heatRatio * 145) * pulse)))
         end
+        render.EndBeam()
 
-        local glowSize = 8 + heatRatio * 25
-        render.DrawSprite(pos - forward * 1.5, glowSize, glowSize, Color(255, colorGreen, colorBlue, math.floor(heatRatio * 125)))
+        local coreSize = 5 + heatRatio * 19
+        render.DrawSprite(pos - forward * 3.5, coreSize, coreSize, Color(255, green, blue, math.floor(heatRatio * 150)))
 
-        if heat > 45 then
+        render.SetMaterial(fireGlowMat)
+        local sheathSize = 8 + heatRatio * 22
+        render.DrawSprite(pos - forward * 5.5, sheathSize, sheathSize * 1.5, Color(255, math.floor(145 - heatRatio * 85), 35, math.floor(heatRatio * 85)))
+
+        if heat > 35 then
             render.SetMaterial(smokeMat)
-            local plumeAlpha = math.floor(math.Clamp((heat - 45) / 55, 0, 1) * 75)
-            render.DrawSprite(pos - forward * 3 + up * 5, 11 + heatRatio * 15, 17 + heatRatio * 22, Color(104, 100, 94, plumeAlpha))
-            render.DrawSprite(pos - forward * 7 - right * 3 + up * 8, 8 + heatRatio * 12, 14 + heatRatio * 18, Color(125, 119, 108, math.floor(plumeAlpha * 0.72)))
+            local smokeAlpha = math.floor(math.Clamp((heat - 35) / 65, 0, 1) * 95)
+            render.DrawSprite(pos - forward * 4 + up * (4 + heatRatio * 3), 13 + heatRatio * 20, 20 + heatRatio * 29, Color(93, 88, 82, smokeAlpha))
+            render.DrawSprite(pos - forward * 8 - right * 2 + up * (8 + heatRatio * 5), 10 + heatRatio * 14, 17 + heatRatio * 24, Color(124, 114, 102, math.floor(smokeAlpha * 0.72)))
         end
     end
 
@@ -3307,8 +3368,8 @@ if CLIENT then
 
         local heat = math.Clamp(weapon:GetNW2Float("AshPistol_Heat", 0), 0, 100)
         local amount = math.Clamp(heat / 100, 0, 1)
-        local green = Lerp(amount * 0.92, 1, 0.25)
-        local blue = Lerp(amount, 1, 0.14)
+        local green = Lerp(amount, 1, 0.28)
+        local blue = Lerp(amount, 1, 0.16)
         render.SetColorModulation(1, green, blue)
     end)
 
