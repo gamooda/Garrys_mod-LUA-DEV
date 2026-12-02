@@ -1924,22 +1924,22 @@ if CLIENT then
 
         scale = math.Clamp(scale or 1, 0.45, 1.4)
         local center = pos + Vector(0, 0, 8)
-        local smokeCount = isCharacter and 8 or 10
-        local ashCount = isCharacter and 14 or 18
+        local smokeCount = isCharacter and 4 or 5
+        local ashCount = isCharacter and 7 or 8
 
         for i = 1, smokeCount do
             if GetEmitterCount() >= 5900 then break end
 
-            local offset = VectorRand() * math.Rand(2, 13) * scale
+            local offset = VectorRand() * math.Rand(1.5, 7) * scale
             local smoke = em:Add(smokeMat, center + offset)
             if smoke then
-                local dieTime = math.Rand(1.8, 3.1)
-                smoke:SetVelocity(Vector(math.Rand(-24, 24), math.Rand(-24, 24), math.Rand(28, 72)) * scale)
+                local dieTime = math.Rand(1.3, 2.2)
+                smoke:SetVelocity(Vector(math.Rand(-10, 10), math.Rand(-10, 10), math.Rand(14, 32)) * scale)
                 smoke:SetDieTime(dieTime)
-                smoke:SetStartAlpha(math.Rand(95, 145))
+                smoke:SetStartAlpha(math.Rand(65, 100))
                 smoke:SetEndAlpha(0)
-                smoke:SetStartSize(math.Rand(10, 18) * scale)
-                smoke:SetEndSize(math.Rand(34, 58) * scale)
+                smoke:SetStartSize(math.Rand(7, 12) * scale)
+                smoke:SetEndSize(math.Rand(20, 34) * scale)
                 smoke:SetRoll(math.Rand(0, 360))
                 smoke:SetRollDelta(math.Rand(-1.5, 1.5))
                 smoke:SetColor(math.random(75, 105), math.random(70, 95), math.random(65, 88))
@@ -1952,16 +1952,16 @@ if CLIENT then
         for i = 1, ashCount do
             if GetEmitterCount() >= 5900 then break end
 
-            local offset = VectorRand() * math.Rand(3, 18) * scale
+            local offset = VectorRand() * math.Rand(2, 9) * scale
             local ash = em:Add(ashMat, center + offset)
             if ash then
-                local dieTime = math.Rand(1.8, 3.6)
-                ash:SetVelocity(Vector(math.Rand(-45, 45), math.Rand(-45, 45), math.Rand(22, 88)) * scale)
+                local dieTime = math.Rand(1.4, 2.4)
+                ash:SetVelocity(Vector(math.Rand(-20, 20), math.Rand(-20, 20), math.Rand(8, 32)) * scale)
                 ash:SetDieTime(dieTime)
-                ash:SetStartAlpha(math.Rand(145, 205))
+                ash:SetStartAlpha(math.Rand(115, 165))
                 ash:SetEndAlpha(0)
-                ash:SetStartSize(math.Rand(1.5, 3.0) * scale)
-                ash:SetEndSize(math.Rand(0.35, 1.0) * scale)
+                ash:SetStartSize(math.Rand(1.2, 2.2) * scale)
+                ash:SetEndSize(math.Rand(0.35, 0.8) * scale)
                 ash:SetRoll(math.Rand(0, 360))
                 ash:SetRollDelta(math.Rand(-3, 3))
                 ash:SetColor(math.random(50, 92), math.random(48, 86), math.random(45, 78))
@@ -1987,20 +1987,6 @@ if CLIENT then
         local collectibleCount = isCharacter and 4 or 5
 
         if sampleCount > 0 then
-            for _, sample in ipairs(samples) do
-                local samplePos = sample.worldPos
-                if IsValid(ent) and sample.localPos then
-                    samplePos = ent:LocalToWorld(sample.localPos)
-                end
-
-                if samplePos then
-                    local groundPos = TraceToGround(samplePos)
-                    if groundPos then
-                        SpawnAshResidueParticle(groundPos, sizeScale)
-                    end
-                end
-            end
-
             local rewardCount = math.min(collectibleCount, sampleCount)
             for i = 1, rewardCount do
                 local index = math.floor((i - 0.5) * sampleCount / rewardCount) + 1
@@ -2259,11 +2245,11 @@ if CLIENT then
         if skeletonPoints then state.lastSkeleton = skeletonPoints end
 
         if nowRT >= (state.nextContourSampleTime or 0) then
-            local sampleLimit = 56
+            local sampleLimit = 48
             local sampleSpacing = math.Clamp(state.sizeScale * 5.5, 3.5, 8)
             local sampleSpacingSqr = sampleSpacing * sampleSpacing
 
-            for i = 1, 12 do
+            for i = 1, 3 do
                 if #state.finalAshSamples >= sampleLimit then break end
 
                 local samplePos = SampleAshContourPoint(
@@ -2292,6 +2278,11 @@ if CLIENT then
                             worldPos = Vector(samplePos.x, samplePos.y, samplePos.z),
                             localPos = Vector(localPos.x, localPos.y, localPos.z)
                         }
+
+                        local groundPos = TraceToGround(samplePos)
+                        if groundPos then
+                            SpawnAshResidueParticle(groundPos, state.sizeScale)
+                        end
                     end
                 end
             end
