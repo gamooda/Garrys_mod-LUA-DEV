@@ -2637,23 +2637,49 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
-    local function GetClearMuzzlePosition(ply, weapon, muzzlePos)
-        local eyePos = ply:EyePos()
-        local offset = muzzlePos - eyePos
-        if offset:LengthSqr() <= 4 then return muzzlePos end
+    local function GetClearMuzzlePosition(ply, weapon, muzzlePos, direction)
+        direction = direction:GetNormalized()
+        local filter = {ply, weapon}
 
-        local trace = util.TraceLine({
+        for offset = 0, 72, 2 do
+            local candidate = muzzlePos - direction * offset
+            local probe = util.TraceLine({
+                start = candidate,
+                endpos = candidate + direction * 0.5,
+                filter = filter,
+                mask = MASK_SOLID
+            })
+
+            if not probe.StartSolid and not probe.AllSolid then
+                return candidate
+            end
+        end
+
+        local eyePos = ply:EyePos()
+        local eyeProbe = util.TraceLine({
             start = eyePos,
-            endpos = muzzlePos,
-            filter = {ply, weapon},
+            endpos = eyePos + direction * 0.5,
+            filter = filter,
             mask = MASK_SOLID
         })
 
-        if trace.Hit and not trace.StartSolid then
-            return trace.HitPos - offset:GetNormalized() * 3
+        if not eyeProbe.StartSolid and not eyeProbe.AllSolid then
+            return eyePos
         end
 
-        return muzzlePos
+        local fallback = ply:GetPos() + Vector(0, 0, 36)
+        local fallbackProbe = util.TraceLine({
+            start = fallback,
+            endpos = fallback + direction * 0.5,
+            filter = filter,
+            mask = MASK_SOLID
+        })
+
+        if not fallbackProbe.StartSolid and not fallbackProbe.AllSolid then
+            return fallback
+        end
+
+        return muzzlePos - direction * 72
     end
 
     local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask, safetyMargin)
@@ -2669,7 +2695,9 @@ if CLIENT then
 
         if trace.StartSolid or trace.AllSolid then return 0 end
         if trace.Hit then
-            return math.Clamp(startPos:Distance(trace.HitPos) - math.max(0, safetyMargin or 1.5), 0, maxLength)
+            local hitDistance = startPos:Distance(trace.HitPos)
+            local margin = math.min(math.max(0, safetyMargin or 0.6), hitDistance * 0.1)
+            return math.Clamp(hitDistance - margin, 0, maxLength)
         end
 
         return maxLength
@@ -2715,8 +2743,8 @@ if CLIENT then
         local isSuctionHeld = ply:KeyDown(IN_ATTACK2) and inputMode == "suction"
         local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
 
-        local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply))
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
+        local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
         local fireLength = 0
         if isFiring then
             fireLength = GetTraceLimitedLength(
@@ -2745,7 +2773,7 @@ if CLIENT then
             )
         end
 
-        local windTarget = isSucking and suctionLength > 0.5 and 1 or 0
+        local windTarget = isSucking and suctionLength > 0.05 and 1 or 0
         local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
@@ -2819,7 +2847,7 @@ if CLIENT then
             return
         end
 
-        if fireLength <= 0.5 then
+        if fireLength <= 0.05 then
             StreamHazeData = nil
             wep:StopFlameSound()
             if StreamEmitter then
@@ -2844,15 +2872,15 @@ if CLIENT then
             StreamEmitter:SetPos(muzzlePos)
         end
 
-        if fireLength < 14 then
-            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * math.min(1, fireLength * 0.15))
+        if fireLength < 18 then
+            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * 0.15)
             if shortFlame then
-                local shortSpeed = math.max(4, math.min(85, fireLength * 4))
+                local shortSpeed = math.Clamp(40 + fireLength * 5, 40, 85)
                 shortFlame:SetVelocity(aimVec * shortSpeed + ply:GetVelocity() * 0.2)
-                shortFlame:SetDieTime(math.Clamp(fireLength / (shortSpeed * 2), 0.025, 0.1))
-                shortFlame:SetStartAlpha(210)
+                shortFlame:SetDieTime(math.Clamp(math.max(fireLength, 2) / (shortSpeed * 2), 0.035, 0.1))
+                shortFlame:SetStartAlpha(225)
                 shortFlame:SetEndAlpha(0)
-                shortFlame:SetStartSize(math.min(2.3, math.max(0.45, fireLength * 0.16)))
+                shortFlame:SetStartSize(math.Clamp(1.8 + fireLength * 0.08, 1.8, 3.2))
                 shortFlame:SetEndSize(0)
                 shortFlame:SetRoll(math.Rand(0, 360))
                 shortFlame:SetRollDelta(math.Rand(-5, 5))
@@ -3056,7 +3084,7 @@ if CLIENT then
         if not pos or not direction or direction:LengthSqr() < 0.1 then return end
 
         local length = math.Clamp(data.length or 0, 0, 105)
-        if length <= 0.5 then return end
+        if length <= 0.05 then return end
 
         local angle = direction:Angle()
         local right = angle:Right()
@@ -3141,20 +3169,6 @@ if CLIENT then
                 render.AddBeam(outer, 0.2, scroll + i + 1, Color(215, 232, 242, 0))
             render.EndBeam()
         end
-
-        local frontDistance = math.min(length, primarySpan)
-        local frontProgress = frontDistance / primarySpan
-        local frontRadius = 1.2 + frontProgress * 10.5
-        local frontPhase = now * 3.4
-        render.StartBeam(13)
-        for step = 0, 12 do
-            local angleOffset = step / 12 * math.pi * 2 + frontPhase
-            local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-            local point = pos + direction * frontDistance + radial * frontRadius
-            local alpha = math.floor((48 + frontProgress * 52) * fade)
-            render.AddBeam(point, 0.7 + frontProgress * 0.8, scroll + step * 0.12, Color(220, 238, 248, alpha))
-        end
-        render.EndBeam()
 
         render.SetMaterial(smokeMat)
 
