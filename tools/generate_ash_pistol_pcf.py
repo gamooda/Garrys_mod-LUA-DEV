@@ -225,61 +225,34 @@ def heat_systems():
 
 
 
-def vortex_ribbon(name, lane_offset, rate, radius_min, radius_max, alpha_min, alpha_max, spin_rate, trail_max, speed_min, speed_max, pull):
-    e = sys(name, "trails/smoke", 110, ([-125, -38, -38], [125, 38, 38]), [218, 236, 246, 175])
+def wind_stream(name, lane_offset, rate, radius_min, radius_max, alpha_min, alpha_max, trail_max, speed_min, speed_max, pull):
+    e = sys(name, "trails/smoke", 90, ([-120, -28, -28], [120, 28, 28]), [218, 236, 246, 165])
     next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 1.0))
     next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 0.55, [speed_min, -1.5, -1.5], [speed_max, 1.5, 1.5]),
-        offset([-0.25, lane_offset[0] - 0.32, lane_offset[1] - 0.32], [0.25, lane_offset[0] + 0.32, lane_offset[1] + 0.32], 1),
-        life(0.34, 0.49), rad(radius_min, radius_max), alpha(alpha_min, alpha_max),
-        colour([151, 185, 205, 82], [225, 241, 250, 185])
+        initial_sphere(1, 0.0, 0.4, [speed_min, -0.7, -0.7], [speed_max, 0.7, 0.7]),
+        offset([-0.18, lane_offset[0] - 0.2, lane_offset[1] - 0.2], [0.18, lane_offset[0] + 0.2, lane_offset[1] + 0.2], 1),
+        life(0.31, 0.43), rad(radius_min, radius_max), alpha(alpha_min, alpha_max),
+        colour([160, 190, 207, 72], [225, 239, 247, 158])
     ])
     next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion([0.0, 0.0, 0.0], 0.025), spin(0, spin_rate, [1.0, 0.0, 0.0]),
-        fade(0.025, 0.82, 0.99), scale(0.86, 0.08)
+        motion([0.0, 0.0, 0.0], 0.035),
+        fade(0.025, 0.82, 0.99), scale(0.9, 0.1)
     ])
     next(a[2] for a in e.a if a[0] == "forces").append(force(0, pull))
     next(a[2] for a in e.a if a[0] == "emitters").append(emitter(rate))
     return e
 
 
-def vortex_core():
-    e = sys("ash_vortex_core", "trails/smoke", 56, ([-125, -20, -20], [125, 20, 20]), [218, 236, 246, 110])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 54.0, 0.8))
-    next(a[2] for a in e.a if a[0] == "initializers").extend([
-        initial_sphere(1, 0.0, 0.3, [185.0, -0.5, -0.5], [235.0, 0.5, 0.5]),
-        offset([-0.15, -0.25, -0.25], [0.15, 0.25, 0.25], 1),
-        life(0.28, 0.36), rad(0.38, 0.62), alpha(18, 44),
-        colour([180, 210, 226, 65], [236, 247, 252, 125])
-    ])
-    next(a[2] for a in e.a if a[0] == "operators").extend([
-        motion([0.0, 0.0, 0.0], 0.025), spin(0, 140.0, [1.0, 0.0, 0.0]),
-        fade(0.02, 0.8, 0.99), scale(0.85, 0.08)
-    ])
-    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 1.2))
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(6.0))
-    return e
-
-
-def vortex_systems():
-    primary = [
-        vortex_ribbon("ash_vortex_primary_a", [8.0, 0.0], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
-        vortex_ribbon("ash_vortex_primary_b", [2.5, 7.6], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
-        vortex_ribbon("ash_vortex_primary_c", [-6.5, 4.7], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
-        vortex_ribbon("ash_vortex_primary_d", [-6.5, -4.7], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35),
-        vortex_ribbon("ash_vortex_primary_e", [2.5, -7.6], 12.0, 0.8, 1.4, 34, 86, 230.0, 88.0, 180.0, 240.0, 1.35)
+def wind_systems():
+    streams = [
+        wind_stream("ash_wind_stream_left", [-3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0, 0.65),
+        wind_stream("ash_wind_stream_center", [0.0, 0.0], 20.0, 1.0, 1.55, 30, 68, 82.0, 185.0, 225.0, 0.65),
+        wind_stream("ash_wind_stream_right", [3.6, 0.0], 16.0, 0.85, 1.35, 24, 58, 76.0, 178.0, 218.0, 0.65)
     ]
-    secondary = [
-        vortex_ribbon("ash_vortex_secondary_a", [4.5, 0.0], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95),
-        vortex_ribbon("ash_vortex_secondary_b", [-2.25, 3.9], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95),
-        vortex_ribbon("ash_vortex_secondary_c", [-2.25, -3.9], 8.0, 0.5, 0.88, 18, 48, -175.0, 68.0, 190.0, 245.0, 0.95)
-    ]
-    core = vortex_core()
-    ribbons = primary + secondary + [core]
-    flow = root("ash_pistol_suction_wind", ribbons, [[-130, -40, -40], [130, 40, 40]], [218, 236, 246, 175])
+    flow = root("ash_pistol_suction_wind", streams, [[-125, -30, -30], [125, 30, 30]], [218, 236, 246, 165])
     surface, dust = surface_flow(), surface_dust()
     contact = root("ash_pistol_suction_surface", [surface, dust], [[-36, -36, -28], [36, 36, 28]], [220, 238, 251, 255])
-    return [flow, contact, *ribbons, surface, dust]
+    return [flow, contact, *streams, surface, dust]
 
 def flame_layer(name, material, maximum, rate, trail_max, life_min, life_max, radius_min, radius_max, alpha_min, alpha_max, color_a, color_b, speed_min, speed_max, speed_spread, position_spread, gravity, drag, scale_end):
     e = sys(name, material, maximum, ([-36, -125, -125], [315, 125, 125]), color_b)
