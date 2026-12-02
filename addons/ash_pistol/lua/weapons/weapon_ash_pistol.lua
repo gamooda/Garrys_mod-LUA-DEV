@@ -2539,9 +2539,11 @@ if CLIENT then
     local StreamLastUpdate = RealTime()
     local StreamFiringUntil = 0
     local StreamAimVector = nil
+    local StreamServerRange = 280
     local StreamHazeData = nil
     local StreamImpactLast = 0
     local SuctionWindData = nil
+    local SuctionWindIntensity = 0
 
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
@@ -2586,6 +2588,7 @@ if CLIENT then
 
     net.Receive("AshPistol_FireStream", function()
         StreamAimVector = net.ReadVector()
+        StreamServerRange = math.Clamp(net.ReadFloat(), 0, 280)
         local hit = net.ReadBool()
         if hit then
             local hitPos = net.ReadVector()
@@ -2624,10 +2627,33 @@ if CLIENT then
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
 
+    local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask)
+        maxLength = math.max(tonumber(maxLength) or 0, 0)
+        if maxLength <= 0 then return 0 end
+
+        extent = extent or 2
+        local trace = util.TraceHull({
+            start = startPos,
+            endpos = startPos + direction * maxLength,
+            mins = Vector(-extent, -extent, -extent),
+            maxs = Vector(extent, extent, extent),
+            filter = {ply, weapon},
+            mask = mask or MASK_SHOT
+        })
+
+        if trace.StartSolid or trace.AllSolid then return 0 end
+        if trace.Hit then
+            return math.Clamp(startPos:Distance(trace.HitPos) - extent, 0, maxLength)
+        end
+
+        return maxLength
+    end
+
     hook.Add("Think", "AshPistol_FlamethrowerStream", function()
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then
             SuctionWindData = nil
+            SuctionWindIntensity = 0
             ResetSuction()
             return
         end
@@ -2636,8 +2662,10 @@ if CLIENT then
         if not IsValid(wep) or wep:GetClass() ~= "weapon_ash_pistol" then
             StreamFiringUntil = 0
             StreamAimVector = nil
+            StreamServerRange = 280
             StreamHazeData = nil
             SuctionWindData = nil
+            SuctionWindIntensity = 0
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             ResetSuction()
@@ -2648,25 +2676,60 @@ if CLIENT then
             return
         end
 
-        local isFiring = StreamFiringUntil > RealTime()
-        local isSuctionHeld = ply:KeyDown(IN_ATTACK2)
-        local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
-
         local nowRT = RealTime()
         local dt = nowRT - StreamLastUpdate
         StreamLastUpdate = nowRT
         if dt < 0 then dt = 0 end
         if dt > 0.1 then dt = 0.1 end
 
+        local inputMode = wep:UpdateAshInputMode()
+        local isFiring = StreamFiringUntil > nowRT and inputMode == "fire"
+        local isSuctionHeld = ply:KeyDown(IN_ATTACK2) and inputMode == "suction"
+        local isSucking = isSuctionHeld and GetSuctionAmmoRoom(ply, wep) > 0
+
         local muzzlePos = GetMuzzlePosition(ply)
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
+        local fireLength = 0
+        if isFiring then
+            fireLength = GetTraceLimitedLength(
+                muzzlePos,
+                aimVec,
+                math.min(StreamServerRange, 210),
+                ply,
+                wep,
+                3,
+                MASK_SHOT
+            )
+        end
 
-        if isSuctionHeld then
+        local suctionLength = 0
+        if isSucking then
+            suctionLength = GetTraceLimitedLength(
+                muzzlePos,
+                aimVec,
+                105,
+                ply,
+                wep,
+                4,
+                MASK_SOLID
+            )
+        end
+
+        local windTarget = isSucking and suctionLength > 2 and 1 or 0
+        local windRate = windTarget > SuctionWindIntensity and 2.8 or 4.2
+        SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
+
+        if windTarget > 0 then
             SuctionWindData = {
                 pos = muzzlePos,
                 direction = aimVec,
-                untilTime = nowRT + 0.12
+                length = suctionLength,
+                intensity = SuctionWindIntensity,
+                untilTime = nowRT + 0.16
             }
+        elseif SuctionWindData and SuctionWindIntensity > 0.01 then
+            SuctionWindData.intensity = SuctionWindIntensity
+            SuctionWindData.untilTime = nowRT + 0.16
         else
             SuctionWindData = nil
         end
@@ -2686,7 +2749,7 @@ if CLIENT then
             return
         end
 
-        if isSucking then
+        if isSucking and suctionLength > 2 then
             SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
             wep:StartSuctionSound()
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
@@ -2695,7 +2758,7 @@ if CLIENT then
                 suctionLight.r = 190
                 suctionLight.g = 220
                 suctionLight.b = 255
-                suctionLight.brightness = 0.52
+                suctionLight.brightness = 0.52 * SuctionWindIntensity
                 suctionLight.Decay = 850
                 suctionLight.Size = 112
                 suctionLight.DieTime = CurTime() + 0.06
@@ -2718,11 +2781,22 @@ if CLIENT then
             return
         end
 
+        if fireLength <= 2 then
+            StreamHazeData = nil
+            wep:StopFlameSound()
+            if StreamEmitter then
+                StreamEmitter:Finish()
+                StreamEmitter = nil
+            end
+            return
+        end
+
         wep:StartFlameSound()
         local throttle = GetGlobalThrottle()
         StreamHazeData = {
             pos = muzzlePos,
             direction = aimVec,
+            length = fireLength,
             untilTime = RealTime() + 0.08
         }
 
@@ -2734,7 +2808,7 @@ if CLIENT then
 
         local dlight = DynamicLight(ply:EntIndex() + 2048)
         if dlight then
-            dlight.pos = muzzlePos + aimVec * 36
+            dlight.pos = muzzlePos + aimVec * math.min(36, fireLength * 0.45)
             dlight.r = 255
             dlight.g = math.random(120, 160)
             dlight.b = 40
@@ -2744,14 +2818,24 @@ if CLIENT then
             dlight.DieTime = CurTime() + 0.08
         end
 
-        local hitPos = muzzlePos + aimVec * 210
+        local hitPos = muzzlePos + aimVec * fireLength
         for _, rag in ipairs(ents.FindByClass("class C_ClientRagdoll")) do
             if IsValid(rag) and not ActiveClientEffects[rag] then
-                local distToRay = util.DistanceToLine(muzzlePos, hitPos, rag:WorldSpaceCenter())
+                local ragPos = rag:WorldSpaceCenter()
+                local distToRay = util.DistanceToLine(muzzlePos, hitPos, ragPos)
                 if distToRay < 55 then
-                    rag.ClientBurnHeat = (rag.ClientBurnHeat or 0) + FrameTime() * 4
-                    if rag.ClientBurnHeat >= 1.0 then
-                        StartClientBurnEffect(rag, 3.4, 0, true)
+                    local visibilityTrace = util.TraceLine({
+                        start = muzzlePos,
+                        endpos = ragPos,
+                        filter = {ply, wep, rag},
+                        mask = MASK_SHOT
+                    })
+
+                    if not visibilityTrace.StartSolid and not visibilityTrace.Hit then
+                        rag.ClientBurnHeat = (rag.ClientBurnHeat or 0) + FrameTime() * 4
+                        if rag.ClientBurnHeat >= 1.0 then
+                            StartClientBurnEffect(rag, 3.4, 0, true)
+                        end
                     end
                 end
             end
@@ -2771,11 +2855,15 @@ if CLIENT then
         local smokeCount = math.floor(StreamSmokeAccum)
         StreamSmokeAccum = StreamSmokeAccum - smokeCount
 
+        local maxParticleDistance = math.max(fireLength - 8, 0)
+
         for i = 1, ashCount do
-            local direction = (aimVec + VectorRand() * 0.18):GetNormalized()
-            local ashPos = muzzlePos + direction * math.Rand(22, 105) + VectorRand() * 3
-            local ash = StreamEmitter:Add(ashMat, ashPos)
-            if ash then
+            if maxParticleDistance > 8 then
+                local direction = (aimVec + VectorRand() * 0.18):GetNormalized()
+                local ashDistance = math.min(math.Rand(22, 105), maxParticleDistance)
+                local ashPos = muzzlePos + aimVec * ashDistance + VectorRand() * 2
+                local ash = StreamEmitter:Add(ashMat, ashPos)
+                if ash then
                 ash:SetVelocity(direction * math.Rand(82, 135) + ply:GetVelocity() * 0.12 + Vector(math.Rand(-8, 8), math.Rand(-8, 8), math.Rand(-12, 6)))
                 ash:SetDieTime(math.Rand(0.95, 1.6))
                 ash:SetStartAlpha(math.Rand(125, 180))
@@ -2790,14 +2878,19 @@ if CLIENT then
                 ash:SetAirResistance(20)
                 ash:SetCollide(true)
                 ash:SetBounce(0.04)
+                end
             end
         end
 
         for i = 1, smokeCount do
-            local smokeDir = (aimVec + VectorRand() * 0.12):GetNormalized()
-            local smokePos = muzzlePos + smokeDir * math.Rand(55, 190) + VectorRand() * 5
-            local smoke = StreamEmitter:Add(smokeMat, smokePos)
-            if smoke then
+            local smokeMaxDistance = math.min(190, maxParticleDistance)
+            if smokeMaxDistance > 8 then
+                local smokeDir = (aimVec + VectorRand() * 0.12):GetNormalized()
+                local smokeMinDistance = math.min(55, smokeMaxDistance * 0.4)
+                local smokeDistance = math.Rand(smokeMinDistance, smokeMaxDistance)
+                local smokePos = muzzlePos + aimVec * smokeDistance + VectorRand() * 2
+                local smoke = StreamEmitter:Add(smokeMat, smokePos)
+                if smoke then
                 smoke:SetVelocity(smokeDir * math.Rand(12, 35) + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
                 smoke:SetDieTime(math.Rand(1.4, 2.25))
                 smoke:SetStartAlpha(math.Rand(65, 105))
@@ -2810,6 +2903,9 @@ if CLIENT then
                 smoke:SetColor(shade, shade, shade)
                 smoke:SetGravity(Vector(0, 0, 8))
                 smoke:SetAirResistance(24)
+                smoke:SetCollide(true)
+                smoke:SetBounce(0.02)
+                end
             end
         end
 
@@ -2819,8 +2915,11 @@ if CLIENT then
             if p then
                 local spread = VectorRand() * 0.045
                 local dir = (aimVec + spread):GetNormalized()
-                p:SetVelocity(dir * math.Rand(380, 490) + ply:GetVelocity() * 0.75)
-                p:SetDieTime(math.Rand(0.26, 0.36))
+                local speed = math.Rand(380, 490)
+                local life = math.min(math.Rand(0.26, 0.36), maxParticleDistance / speed)
+                if life > 0.025 then
+                    p:SetVelocity(dir * speed + ply:GetVelocity() * 0.75)
+                    p:SetDieTime(life)
                 p:SetStartAlpha(205)
                 p:SetEndAlpha(0)
                 p:SetStartSize(math.Rand(2.4, 4.2))
@@ -2830,12 +2929,14 @@ if CLIENT then
                 p:SetColor(255, math.random(130, 200), math.random(40, 90))
                 p:SetGravity(Vector(0, 0, 35))
                 p:SetAirResistance(95)
-                p:SetCollide(true)
-                p:SetBounce(0.1)
+                    p:SetCollide(true)
+                    p:SetBounce(0.1)
+                end
             end
 
-            if math.random() > 0.72 then
-                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * math.Rand(8, 28))
+            if maxParticleDistance > 3 and math.random() > 0.72 then
+                local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
+                local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * emberDistance)
                 if ember then
                     local dir = (aimVec + VectorRand() * 0.08):GetNormalized()
                     ember:SetVelocity(dir * math.Rand(420, 550))
@@ -2889,10 +2990,16 @@ if CLIENT then
         local direction = data.direction
         if not pos or not direction or direction:LengthSqr() < 0.1 then return end
 
+        local length = math.Clamp(data.length or 0, 0, 105)
+        if length <= 2 then return end
+
         local angle = direction:Angle()
         local right = angle:Right()
         local up = angle:Up()
-        local fade = math.Clamp((data.untilTime - now) / 0.12, 0, 1)
+        local intensity = math.Clamp(data.intensity or 0, 0, 1)
+        intensity = intensity * intensity * (3 - 2 * intensity)
+        local fade = math.Clamp((data.untilTime - now) / 0.16, 0, 1) * intensity
+        if fade <= 0.005 then return end
         local scroll = (now * -1.7) % 1000
 
         render.SetMaterial(suctionWindMat)
@@ -2903,10 +3010,10 @@ if CLIENT then
 
             for step = 0, 8 do
                 local t = step / 8
-                local distance = 12 + t * 188
+                local distance = 2 + t * math.max(0, math.min(length, 92) - 2)
                 local angleOffset = phase + t * 5.8
                 local pulse = 0.82 + math.sin(now * 5.2 + t * 8 + strand) * 0.18
-                local radius = (2.5 + t * 18.5) * pulse
+                local radius = (1.8 + t * 12.5) * pulse
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local turbulence = right * math.sin(now * 3.1 + t * 11 + strand * 2) * (t * 2.2)
                     + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
@@ -2926,9 +3033,9 @@ if CLIENT then
 
             for step = 0, 6 do
                 local t = step / 6
-                local distance = 20 + t * 166
+                local distance = 3 + t * math.max(0, math.min(length, 82) - 3)
                 local angleOffset = phase + t * 4.9
-                local radius = (3 + t * 15) * (0.9 + math.sin(now * 4 + t * 7 + strand) * 0.1)
+                local radius = (2 + t * 10) * (0.9 + math.sin(now * 4 + t * 7 + strand) * 0.1)
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local point = pos + direction * distance + radial * radius
                 local width = 0.7 + math.sin(t * math.pi) * 2.1
@@ -2944,13 +3051,13 @@ if CLIENT then
         for i = 1, 9 do
             local phase = (now * 0.78 + i * 0.137) % 1
             local t = 1 - phase
-            local distance = 18 + t * 172
+            local distance = 2 + t * math.max(0, math.min(length, 88) - 2)
             local angleOffset = now * 3.1 + i * 2.399 + t * 4.2
-            local radius = 3 + t * 17
+            local radius = 2 + t * 11
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local point = pos + direction * distance + radial * radius
-            local inner = point - direction * 13 + radial * 2.5
-            local outer = point + direction * 5 - radial * 1.5
+            local inner = point - direction * 8 + radial * 1.8
+            local outer = point + direction * 3 - radial * 1.2
             local alpha = math.floor((75 + 65 * (1 - t)) * fade)
 
             render.StartBeam(3)
@@ -2965,9 +3072,9 @@ if CLIENT then
         for i = 1, 8 do
             local phase = (now * 0.24 + i * 0.125) % 1
             local t = 1 - phase
-            local distance = 20 + t * 164
+            local distance = 2 + t * math.max(0, math.min(length, 78) - 2)
             local angleOffset = now * 2.2 + i * 2.399
-            local radius = 4 + t * 18
+            local radius = 2 + t * 11
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
             local puffPos = pos + direction * distance + radial * radius
             local size = 5 + t * 7
@@ -3046,23 +3153,23 @@ if CLIENT then
             end
         end
 
-        if hasStream then
+        if hasStream and (StreamHazeData.length or 0) > 2 then
             local pos = StreamHazeData.pos
             local direction = StreamHazeData.direction
             local right = direction:Angle():Right()
             local up = direction:Angle():Up()
-            local waveLength = 150
+            local waveLength = math.min(150, StreamHazeData.length)
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * 10, 2, scroll, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * 66 + right * 4, 11, scroll + 1, Color(255, 255, 255, 72))
-                render.AddBeam(pos + direction * waveLength + right * 8, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * math.min(5, waveLength), 2, scroll, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * (waveLength * 0.42) + right * 3, math.min(11, waveLength * 0.13), scroll + 1, Color(255, 255, 255, 72))
+                render.AddBeam(pos + direction * waveLength + right * 5, 2, scroll + 2, Color(255, 255, 255, 0))
             render.EndBeam()
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * 18 + up * 5, 2, scroll + 2, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * 58 - right * 5 + up * 4, 7, scroll + 3, Color(255, 255, 255, 46))
-                render.AddBeam(pos + direction * 130 - right * 9, 2, scroll + 4, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * math.min(8, waveLength) + up * 3, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(pos + direction * (waveLength * 0.36) - right * 3 + up * 3, math.min(7, waveLength * 0.1), scroll + 3, Color(255, 255, 255, 46))
+                render.AddBeam(pos + direction * (waveLength * 0.82) - right * 5, 2, scroll + 4, Color(255, 255, 255, 0))
             render.EndBeam()
         end
     end)
