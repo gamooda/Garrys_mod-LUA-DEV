@@ -381,6 +381,12 @@ function SWEP:UpdateAshInputMode()
         return nil
     end
 
+    if self.AshInputMode == "fire" and not fireDown then
+        self.AshInputMode = suctionDown and "suction" or nil
+    elseif self.AshInputMode == "suction" and not suctionDown then
+        self.AshInputMode = fireDown and "fire" or nil
+    end
+
     if not self.AshInputMode then
         if owner:KeyPressed(IN_ATTACK) then
             self.AshInputMode = "fire"
@@ -569,6 +575,14 @@ function SWEP:Reload()
                 viewModel:SetCycle(0)
                 viewModel:SetPlaybackRate(1)
                 duration = math.max(duration, viewModel:SequenceDuration())
+            else
+                local fallbackSequence = viewModel:SelectWeightedSequence(ACT_VM_RELOAD)
+                if fallbackSequence >= 0 then
+                    viewModel:ResetSequence(fallbackSequence)
+                    viewModel:SetCycle(0)
+                    viewModel:SetPlaybackRate(1)
+                    duration = math.max(duration, viewModel:SequenceDuration())
+                end
             end
         end
     end
@@ -2864,20 +2878,21 @@ if CLIENT then
                 local ashPos = muzzlePos + aimVec * ashDistance + VectorRand() * 2
                 local ash = StreamEmitter:Add(ashMat, ashPos)
                 if ash then
-                ash:SetVelocity(direction * math.Rand(82, 135) + ply:GetVelocity() * 0.12 + Vector(math.Rand(-8, 8), math.Rand(-8, 8), math.Rand(-12, 6)))
-                ash:SetDieTime(math.Rand(0.95, 1.6))
-                ash:SetStartAlpha(math.Rand(125, 180))
-                ash:SetEndAlpha(0)
-                ash:SetStartSize(math.Rand(1.2, 2.1))
-                ash:SetEndSize(math.Rand(0.5, 1.15))
-                ash:SetRoll(math.Rand(0, 360))
-                ash:SetRollDelta(math.Rand(-3, 3))
-                local shade = math.random(62, 112)
-                ash:SetColor(shade, shade, shade)
-                ash:SetGravity(Vector(0, 0, -48))
-                ash:SetAirResistance(20)
-                ash:SetCollide(true)
-                ash:SetBounce(0.04)
+                    local ashSpeed = math.Rand(82, 135)
+                    ash:SetVelocity(direction * ashSpeed + ply:GetVelocity() * 0.12 + Vector(math.Rand(-8, 8), math.Rand(-8, 8), math.Rand(-12, 6)))
+                    ash:SetDieTime(math.min(math.Rand(0.95, 1.6), math.max(maxParticleDistance - ashDistance, 4) / ashSpeed))
+                    ash:SetStartAlpha(math.Rand(125, 180))
+                    ash:SetEndAlpha(0)
+                    ash:SetStartSize(math.Rand(1.2, 2.1))
+                    ash:SetEndSize(math.Rand(0.5, 1.15))
+                    ash:SetRoll(math.Rand(0, 360))
+                    ash:SetRollDelta(math.Rand(-3, 3))
+                    local shade = math.random(62, 112)
+                    ash:SetColor(shade, shade, shade)
+                    ash:SetGravity(Vector(0, 0, -48))
+                    ash:SetAirResistance(20)
+                    ash:SetCollide(true)
+                    ash:SetBounce(0.04)
                 end
             end
         end
@@ -2885,62 +2900,67 @@ if CLIENT then
         for i = 1, smokeCount do
             local smokeMaxDistance = math.min(190, maxParticleDistance)
             if smokeMaxDistance > 8 then
-                local smokeDir = (aimVec + VectorRand() * 0.12):GetNormalized()
                 local smokeMinDistance = math.min(55, smokeMaxDistance * 0.4)
                 local smokeDistance = math.Rand(smokeMinDistance, smokeMaxDistance)
-                local smokePos = muzzlePos + aimVec * smokeDistance + VectorRand() * 2
-                local smoke = StreamEmitter:Add(smokeMat, smokePos)
+                local smoke = StreamEmitter:Add(smokeMat, muzzlePos + aimVec * smokeDistance + VectorRand() * 2)
                 if smoke then
-                smoke:SetVelocity(smokeDir * math.Rand(12, 35) + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
-                smoke:SetDieTime(math.Rand(1.4, 2.25))
-                smoke:SetStartAlpha(math.Rand(65, 105))
-                smoke:SetEndAlpha(0)
-                smoke:SetStartSize(math.Rand(5, 9))
-                smoke:SetEndSize(math.Rand(21, 35))
-                smoke:SetRoll(math.Rand(0, 360))
-                smoke:SetRollDelta(math.Rand(-1.5, 1.5))
-                local shade = math.random(82, 118)
-                smoke:SetColor(shade, shade, shade)
-                smoke:SetGravity(Vector(0, 0, 8))
-                smoke:SetAirResistance(24)
-                smoke:SetCollide(true)
-                smoke:SetBounce(0.02)
+                    local smokeSpeed = math.Rand(12, 35)
+                    smoke:SetVelocity(aimVec * smokeSpeed + Vector(0, 0, math.Rand(8, 22)) + ply:GetVelocity() * 0.1)
+                    smoke:SetDieTime(math.min(math.Rand(1.4, 2.25), math.max(smokeMaxDistance - smokeDistance, 4) / smokeSpeed))
+                    smoke:SetStartAlpha(math.Rand(65, 105))
+                    smoke:SetEndAlpha(0)
+                    smoke:SetStartSize(math.Rand(5, 9))
+                    smoke:SetEndSize(math.Rand(21, 35))
+                    smoke:SetRoll(math.Rand(0, 360))
+                    smoke:SetRollDelta(math.Rand(-1.5, 1.5))
+                    local shade = math.random(82, 118)
+                    smoke:SetColor(shade, shade, shade)
+                    smoke:SetGravity(Vector(0, 0, 8))
+                    smoke:SetAirResistance(24)
+                    smoke:SetCollide(true)
+                    smoke:SetBounce(0.02)
                 end
             end
         end
 
-        for i = 1, pCount do
-            local fMat = flameMats[math.random(1, #flameMats)]
-            local p = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
-            if p then
-                local spread = VectorRand() * 0.045
-                local dir = (aimVec + spread):GetNormalized()
-                local speed = math.Rand(380, 490)
-                local life = math.min(math.Rand(0.26, 0.36), maxParticleDistance / speed)
-                if life > 0.025 then
-                    p:SetVelocity(dir * speed + ply:GetVelocity() * 0.75)
-                    p:SetDieTime(life)
-                p:SetStartAlpha(205)
-                p:SetEndAlpha(0)
-                p:SetStartSize(math.Rand(2.4, 4.2))
-                p:SetEndSize(math.Rand(11, 18))
-                p:SetRoll(math.Rand(0, 360))
-                p:SetRollDelta(math.Rand(-5, 5))
-                p:SetColor(255, math.random(130, 200), math.random(40, 90))
-                p:SetGravity(Vector(0, 0, 35))
-                p:SetAirResistance(95)
-                    p:SetCollide(true)
-                    p:SetBounce(0.1)
+        if maxParticleDistance > 3 then
+            for i = 1, pCount do
+                local fMat = flameMats[math.random(1, #flameMats)]
+                local p = StreamEmitter:Add(fMat, muzzlePos + VectorRand() * 1.5)
+                if p then
+                    local spread = VectorRand() * 0.045
+                    local dir = (aimVec + spread):GetNormalized()
+                    local speed = math.Rand(380, 490)
+                    local life = math.min(math.Rand(0.26, 0.36), maxParticleDistance / speed)
+                    if life > 0.025 then
+                        p:SetVelocity(dir * speed + ply:GetVelocity() * 0.75)
+                        p:SetDieTime(life)
+                        p:SetStartAlpha(205)
+                        p:SetEndAlpha(0)
+                        p:SetStartSize(math.Rand(2.4, 4.2))
+                        p:SetEndSize(math.Rand(11, 18))
+                        p:SetRoll(math.Rand(0, 360))
+                        p:SetRollDelta(math.Rand(-5, 5))
+                        p:SetColor(255, math.random(130, 200), math.random(40, 90))
+                        p:SetGravity(Vector(0, 0, 35))
+                        p:SetAirResistance(95)
+                        p:SetCollide(true)
+                        p:SetBounce(0.1)
+                    else
+                        p:SetDieTime(0.01)
+                    end
                 end
             end
+        end
 
-            if maxParticleDistance > 3 and math.random() > 0.72 then
+        if maxParticleDistance > 3 and math.random() > 0.72 then
                 local emberDistance = math.min(math.Rand(8, 28), maxParticleDistance)
                 local ember = StreamEmitter:Add(emberMat, muzzlePos + aimVec * emberDistance)
                 if ember then
                     local dir = (aimVec + VectorRand() * 0.08):GetNormalized()
-                    ember:SetVelocity(dir * math.Rand(420, 550))
-                    ember:SetDieTime(math.Rand(0.24, 0.42))
+                    local emberSpeed = math.Rand(420, 550)
+                    ember:SetVelocity(dir * emberSpeed)
+                    ember:SetDieTime(math.min(math.Rand(0.24, 0.42), math.max(maxParticleDistance - emberDistance, 2) / emberSpeed))
                     ember:SetStartAlpha(230)
                     ember:SetEndAlpha(0)
                     ember:SetStartSize(math.Rand(1.1, 1.8))
