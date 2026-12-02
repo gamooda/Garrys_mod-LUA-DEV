@@ -396,6 +396,10 @@ if SERVER then
         ply.IsAshDissolving = false
         ply.AshDissolveOriginalColor = nil
         ply.AshDissolveOriginalRenderMode = nil
+
+        net.Start("AshPistol_StopEffect")
+        net.WriteEntity(ply)
+        net.Broadcast()
     end)
 
     SWEP.StartAshDissolveServer = StartAshDissolve
@@ -2587,6 +2591,14 @@ if CLIENT then
 
         if IsValid(oldEnt) and ActiveClientEffects[oldEnt] then
             ActiveClientEffects[oldEnt].transferred = true
+        end
+    end)
+
+    net.Receive("AshPistol_StopEffect", function()
+        local ent = net.ReadEntity()
+        local state = ActiveClientEffects[ent]
+        if state then
+            EndEffect(ent, state, "server_stop")
         end
     end)
 
