@@ -397,7 +397,8 @@ if SERVER then
             local charB = Lerp(charProgress, originalColor.b, math.min(originalColor.b, 38))
 
             local fadeProgress = math.Clamp((progress - 0.82) / 0.18, 0, 1)
-            fadeProgress = fadeProgress * fadeProgress * (3 - 2 * fadeProgress)            local alpha = Lerp(fadeProgress, originalColor.a, 0)
+            fadeProgress = fadeProgress * fadeProgress * (3 - 2 * fadeProgress)
+            local alpha = Lerp(fadeProgress, originalColor.a, 0)
 
             target:SetColor(Color(charR, charG, charB, alpha))
 
@@ -796,7 +797,8 @@ function SWEP:PrimaryAttack()
                     end)
                 end
             end
-        end    end
+        end
+    end
 
     if CLIENT then
         self:StartFlameSound()
@@ -1212,6 +1214,7 @@ if CLIENT then
         local t = (fps - minFps) / (120 - minFps)
         return math.Clamp(0.1 + t * 0.9, 0.1, 1.0)
     end
+
     local function GetGlobalThrottle()
         local now = RealTime()
         local dt = now - ThrottleEMA.lastUpdate
@@ -1610,7 +1613,8 @@ if CLIENT then
                         end
                     end
                 end
-            end        end
+            end
+        end
 
         ent.AshSamplePoints = points
     end
@@ -2009,7 +2013,8 @@ if CLIENT then
                 end
             end
         else
-            local groundTrace = util.TraceLine({                start = fallbackPos + Vector(0, 0, 20),
+            local groundTrace = util.TraceLine({
+                start = fallbackPos + Vector(0, 0, 20),
                 endpos = fallbackPos - Vector(0, 0, 200),
                 mask = MASK_SOLID_BRUSHONLY
             })
@@ -2412,7 +2417,8 @@ if CLIENT then
 
         local activeAnchors = {}
         for i = 1, #(state.firePattern or {}) do
-            local anchor = state.firePattern[i]            if progress >= anchor.activation then
+            local anchor = state.firePattern[i]
+            if progress >= anchor.activation then
                 activeAnchors[#activeAnchors + 1] = anchor
             end
         end
@@ -2811,7 +2817,8 @@ if CLIENT then
                 table.remove(SuctionActiveRecords, i)
             else
                 local particlePos
-                local ok = pcall(function()                    particlePos = record.particle:GetPos()
+                local ok = pcall(function()
+                    particlePos = record.particle:GetPos()
                 end)
 
                 if not ok or not particlePos then
@@ -3210,7 +3217,8 @@ if CLIENT then
         end
 
         if reaction == 3 then
-            for i = 1, 2 do                local smoke = emitter:Add(smokeMat, pos + normal * 2)
+            for i = 1, 2 do
+                local smoke = emitter:Add(smokeMat, pos + normal * 2)
                 if smoke then
                     smoke:SetVelocity(normal * math.Rand(12, 28) + Vector(0, 0, math.Rand(12, 25)))
                     smoke:SetDieTime(math.Rand(0.65, 1.0))
@@ -3610,6 +3618,7 @@ if CLIENT then
     local function GetEffectPathDirection(path, distance)
         return path.direction
     end
+
     local function BuildEffectPath(startPos, direction, maxLength, ply, weapon, effectRadius)
         direction = direction:GetNormalized()
         local radius = math.max(tonumber(effectRadius) or 1.5, 0.5)
@@ -4116,6 +4125,7 @@ if CLIENT then
                         filter = {ply, wep, rag},
                         mask = MASK_SHOT
                     })
+
                     if not visibilityTrace.StartSolid and not visibilityTrace.Hit then
                         rag.ClientBurnHeat = (rag.ClientBurnHeat or 0) + FrameTime() * 4
                         if rag.ClientBurnHeat >= 1.0 then
@@ -4514,7 +4524,8 @@ if CLIENT then
                 render.StartBeam(3)
                     render.AddBeam(base, 3, scroll, Color(255, 255, 255, 0))
                     render.AddBeam(base + normal * (waveLength * 0.48) + tangent * 5, waveWidth, scroll + 1, Color(255, 255, 255, 118))
-                    render.AddBeam(base + normal * waveLength + tangent * 9, 2, scroll + 2, Color(255, 255, 255, 0))                render.EndBeam()
+                    render.AddBeam(base + normal * waveLength + tangent * 9, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.EndBeam()
 
                 render.StartBeam(3)
                     render.AddBeam(base + tangent * 8, 2, scroll + 2, Color(255, 255, 255, 0))
