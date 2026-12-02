@@ -3114,7 +3114,7 @@ if CLIENT then
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
                 local turbulence = right * math.sin(now * 3.1 + t * 11 + strand * 2) * (t * 2.2)
                     + up * math.cos(now * 2.7 + t * 9 + strand) * (t * 1.8)
-                local point = pos + direction * distance + radial * radius + turbulence
+                local point = GetEffectPathPoint(data, distance) + radial * radius + turbulence
                 local shape = math.sin(t * math.pi)
                 local width = (0.55 + shape * 4.2) * (1 - t * 0.55)
                 local alpha = math.floor((22 + shape * 58) * fade)
@@ -3138,7 +3138,7 @@ if CLIENT then
                 local angleOffset = phase + t * 4.9
                 local radius = 0.9 + t * 9.5
                 local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-                local point = pos + direction * distance + radial * radius
+                local point = GetEffectPathPoint(data, distance) + radial * radius
                 local shape = math.sin(t * math.pi)
                 local width = (0.35 + shape * 2.1) * (1 - t * 0.6)
                 local alpha = math.floor((14 + shape * 38) * fade)
@@ -3156,11 +3156,11 @@ if CLIENT then
             local angleOffset = now * 3.1 + i * 2.399 + shapeT * 4.2
             local radius = 1 + shapeT * 10
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-            local point = pos + direction * distance + radial * radius
+            local point = GetEffectPathPoint(data, distance) + radial * radius
             local startDistance = math.max(0, distance - 4)
             local endDistance = math.min(length, distance + 2)
-            local inner = pos + direction * startDistance + radial * (radius - 1.2)
-            local outer = pos + direction * endDistance + radial * (radius + 1.2)
+            local inner = GetEffectPathPoint(data, startDistance) + radial * (radius - 1.2)
+            local outer = GetEffectPathPoint(data, endDistance) + radial * (radius + 1.2)
             local alpha = math.floor((62 + 68 * (1 - t)) * fade)
 
             render.StartBeam(3)
@@ -3180,11 +3180,70 @@ if CLIENT then
             local angleOffset = now * 2.2 + i * 2.399
             local radius = 1 + shapeT * 9
             local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
-            local puffPos = pos + direction * distance + radial * radius
+            local puffPos = GetEffectPathPoint(data, distance) + radial * radius
             local size = 3 + shapeT * 7
             local alpha = math.floor((10 + shapeT * 24) * fade)
             render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
         end
+    end)
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FlameArc", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox or not StreamHazeData or fireGlowMat:IsError() then return end
+
+        local now = RealTime()
+        local data = StreamHazeData
+        if data.untilTime <= now or (data.bendAmount or 0) <= 0.1 then return end
+
+        local length = math.min(data.length or 0, 210)
+        if length <= 1 then return end
+
+        local fade = math.Clamp((data.untilTime - now) / 0.08, 0, 1)
+        if fade <= 0.01 then return end
+
+        local scroll = (now * -2.8) % 1000
+        render.SetMaterial(fireGlowMat)
+
+        for strand = 1, 3 do
+            local phase = now * (3.2 + strand * 0.35) + strand * math.pi * 0.66
+            render.StartBeam(14)
+
+            for step = 0, 13 do
+                local t = step / 13
+                local distance = t * length
+                local base = GetEffectPathPoint(data, distance)
+                local tangent = GetEffectPathDirection(data, distance)
+                local angle = tangent:Angle()
+                local right = angle:Right()
+                local up = angle:Up()
+                local angleOffset = phase + t * 8.2
+                local radius = 1.5 + math.sin(t * math.pi) * 5 + t * 2
+                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+                local point = base + radial * radius
+                local width = (2.4 + math.sin(t * math.pi) * 6.2) * (1 - t * 0.25)
+                local alpha = math.floor((35 + math.sin(t * math.pi) * 78) * fade)
+                local tint = strand == 2 and Color(255, 190, 72, alpha) or Color(255, 92, 24, alpha)
+                render.AddBeam(point, width, scroll + t * 2.5 + strand * 0.23, tint)
+            end
+
+            render.EndBeam()
+        end
+
+        render.SetMaterial(emberMat)
+        render.StartBeam(14)
+        for step = 0, 13 do
+            local t = step / 13
+            local distance = t * length
+            local base = GetEffectPathPoint(data, distance)
+            local tangent = GetEffectPathDirection(data, distance)
+            local right = tangent:Angle():Right()
+            local up = tangent:Angle():Up()
+            local phase = now * 4.5 + t * 7
+            local radial = right * math.cos(phase) + up * math.sin(phase)
+            local point = base + radial * (1 + math.sin(t * math.pi) * 2)
+            local alpha = math.floor((58 + math.sin(t * math.pi) * 80) * fade)
+            render.AddBeam(point, 1.2 + math.sin(t * math.pi) * 1.8, scroll + t * 2.5, Color(255, 205, 118, alpha))
+        end
+        render.EndBeam()
     end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_HeatHaze", function(bDrawingDepth, bDrawingSkybox)
@@ -3265,15 +3324,15 @@ if CLIENT then
             local waveLength = math.min(150, StreamHazeData.length)
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * math.min(5, waveLength), 2, scroll, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * (waveLength * 0.42) + right * 3, math.min(11, waveLength * 0.13), scroll + 1, Color(255, 255, 255, 72))
-                render.AddBeam(pos + direction * waveLength + right * 5, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, math.min(5, waveLength)), 2, scroll, Color(255, 255, 255, 0))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength * 0.42) + right * 3, math.min(11, waveLength * 0.13), scroll + 1, Color(255, 255, 255, 72))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength) + right * 5, 2, scroll + 2, Color(255, 255, 255, 0))
             render.EndBeam()
 
             render.StartBeam(3)
-                render.AddBeam(pos + direction * math.min(8, waveLength) + up * 3, 2, scroll + 2, Color(255, 255, 255, 0))
-                render.AddBeam(pos + direction * (waveLength * 0.36) - right * 3 + up * 3, math.min(7, waveLength * 0.1), scroll + 3, Color(255, 255, 255, 46))
-                render.AddBeam(pos + direction * (waveLength * 0.82) - right * 5, 2, scroll + 4, Color(255, 255, 255, 0))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, math.min(8, waveLength)) + up * 3, 2, scroll + 2, Color(255, 255, 255, 0))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength * 0.36) - right * 3 + up * 3, math.min(7, waveLength * 0.1), scroll + 3, Color(255, 255, 255, 46))
+                render.AddBeam(GetEffectPathPoint(StreamHazeData, waveLength * 0.82) - right * 5, 2, scroll + 4, Color(255, 255, 255, 0))
             render.EndBeam()
         end
     end)
