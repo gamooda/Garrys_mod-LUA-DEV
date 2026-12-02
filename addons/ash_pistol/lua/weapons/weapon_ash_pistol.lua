@@ -1067,12 +1067,13 @@ if CLIENT then
             self.AshWorldModel:SetAngles(self:GetAngles())
         end
 
-        local heat = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
-        local heatRatio = heat / 100
+        local heat = self:GetAshVisualHeat()
+        local heatRatio = math.Clamp((heat - 5) / 95, 0, 1)
+        heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
         self.AshWorldModel:SetColor(Color(
-            math.floor(Lerp(heatRatio, 255, 255)),
-            math.floor(Lerp(heatRatio, 255, 42)),
-            math.floor(Lerp(heatRatio, 255, 20)),
+            255,
+            math.floor(Lerp(heatRatio, 255, 64)),
+            math.floor(Lerp(heatRatio, 255, 28)),
             255
         ))
         self.AshWorldModel:DrawModel()
@@ -1108,6 +1109,21 @@ if CLIENT then
         fireGlowMat = emberMat
     end
     local flameMats = {}
+
+    function SWEP:GetAshVisualHeat()
+        local now = RealTime()
+        local target = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        local current = self.AshVisualHeat or 0
+        local last = self.AshVisualHeatUpdate or now
+        local dt = math.Clamp(now - last, 0, 0.1)
+        local speed = target > current and 11 or 4.2
+        local fraction = 1 - math.exp(-dt * speed)
+
+        self.AshVisualHeat = Lerp(fraction, current, target)
+        self.AshVisualHeatUpdate = now
+
+        return self.AshVisualHeat
+    end
 
     killicon.Add("weapon_ash_pistol", "entities/weapon_ash_pistol.png", color_white)
     SWEP.WepSelectIcon = surface.GetTextureID("weapons/swep")
@@ -3215,47 +3231,74 @@ if CLIENT then
     local SuctionWindReach = 0
 
     function SWEP:DrawAshHeatIndicator(pos, direction)
-        if not pos or not direction then return end
+        if not pos or not direction or direction:LengthSqr() < 0.01 then return end
 
-        local heat = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
-        if heat <= 0.5 then return end
+        local heat = self:GetAshVisualHeat()
+        local intensity = math.Clamp((heat - 7) / 93, 0, 1)
+        intensity = intensity * intensity * (3 - 2 * intensity)
+        if intensity <= 0.005 then return end
 
+        local now = RealTime()
         local forward = direction:GetNormalized()
         local angle = forward:Angle()
         local right = angle:Right()
         local up = angle:Up()
-        local heatRatio = heat / 100
-        local red = math.floor(Lerp(heatRatio, 255, 255))
-        local green = math.floor(Lerp(heatRatio, 190, 48))
-        local blue = math.floor(Lerp(heatRatio, 105, 18))
-        local pulse = 0.9 + math.sin(RealTime() * 7.5) * 0.1 * heatRatio
-        local ringRadius = 4.5 + heatRatio * 1.1
-        local ringWidth = 1.4 + heatRatio * 3.2
-        local ringPos = pos - forward * 2.6
+        local pulse = 0.92 + math.sin(now * 3.4) * 0.08 * intensity
+        local scroll = now * -1.7
 
-        render.SetMaterial(emberMat)
-        render.StartBeam(33)
-        for i = 0, 32 do
-            local theta = i / 32 * math.pi * 2
-            local ringPoint = ringPos
-                + right * math.cos(theta) * ringRadius
-                + up * math.sin(theta) * ringRadius
-            render.AddBeam(ringPoint, ringWidth, i / 32 * 2, Color(red, green, blue, math.floor((105 + heatRatio * 145) * pulse)))
+        render.SetMaterial(suctionWindMat)
+
+        for strand = 1, 4 do
+            local phase = now * (1.15 + strand * 0.09) + strand * math.pi * 0.5
+            render.StartBeam(10)
+
+            for step = 0, 9 do
+                local t = step / 9
+                local along = (1 - t) * (22 + intensity * 12)
+                local angleOffset = phase + t * 5.2
+                local radius = (2.1 + intensity * 2.1) * (0.72 + t * 0.28)
+                local radial = right * math.cos(angleOffset) + up * math.sin(angleOffset)
+                local turbulence = right * math.sin(now * 2.1 + t * 7 + strand) * (0.45 + intensity * 1.2)
+                    + up * math.cos(now * 1.8 + t * 6 + strand * 1.7) * (0.35 + intensity * 1.1)
+                local point = pos - forward * along + radial * radius + turbulence
+                local shape = math.sin(t * math.pi)
+                local width = (0.15 + shape * (0.75 + intensity * 1.25)) * intensity
+                local alpha = math.floor((8 + shape * 62) * intensity * pulse)
+                local green = math.floor(104 + intensity * 42 + strand * 5)
+                local blue = math.floor(34 + intensity * 8)
+
+                render.AddBeam(point, width, scroll + t * 1.8 + strand * 0.23, Color(255, green, blue, alpha))
+            end
+
+            render.EndBeam()
         end
-        render.EndBeam()
-
-        local coreSize = 5 + heatRatio * 19
-        render.DrawSprite(pos - forward * 3.5, coreSize, coreSize, Color(255, green, blue, math.floor(heatRatio * 150)))
 
         render.SetMaterial(fireGlowMat)
-        local sheathSize = 8 + heatRatio * 22
-        render.DrawSprite(pos - forward * 5.5, sheathSize, sheathSize * 1.5, Color(255, math.floor(145 - heatRatio * 85), 35, math.floor(heatRatio * 85)))
 
-        if heat > 35 then
-            render.SetMaterial(smokeMat)
-            local smokeAlpha = math.floor(math.Clamp((heat - 35) / 65, 0, 1) * 95)
-            render.DrawSprite(pos - forward * 4 + up * (4 + heatRatio * 3), 13 + heatRatio * 20, 20 + heatRatio * 29, Color(93, 88, 82, smokeAlpha))
-            render.DrawSprite(pos - forward * 8 - right * 2 + up * (8 + heatRatio * 5), 10 + heatRatio * 14, 17 + heatRatio * 24, Color(124, 114, 102, math.floor(smokeAlpha * 0.72)))
+        for strand = 1, 2 do
+            local phase = now * 1.35 + strand * math.pi
+            render.StartBeam(8)
+
+            for step = 0, 7 do
+                local t = step / 7
+                local drift = math.sin(phase + t * 4.1) * (1.3 + t * 3.5) * intensity
+                local side = math.cos(phase * 0.8 + t * 3.4) * (1.2 + t * 2.6) * intensity
+                local point = pos - forward * (1.5 + t * 10) + up * (t * (4 + intensity * 8) + drift)
+                    + right * side
+                local width = (0.15 + math.sin(t * math.pi) * (0.9 + intensity * 1.1)) * intensity
+                local alpha = math.floor((9 + math.sin(t * math.pi) * 48) * intensity)
+
+                render.AddBeam(point, width, scroll + t * 1.45 + strand * 0.5, Color(255, 116 + strand * 24, 42, alpha))
+            end
+
+            render.EndBeam()
+        end
+
+        local glow = math.Clamp((intensity - 0.5) * 2, 0, 1)
+        if glow > 0 then
+            render.SetMaterial(emberMat)
+            local glowSize = 3 + glow * 10
+            render.DrawSprite(pos - forward * 2, glowSize, glowSize, Color(255, 106, 34, math.floor(glow * 70 * pulse)))
         end
     end
 
@@ -3366,8 +3409,9 @@ if CLIENT then
         if not IsValid(ply) or ply ~= LocalPlayer() or not IsValid(vm) then return end
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
 
-        local heat = math.Clamp(weapon:GetNW2Float("AshPistol_Heat", 0), 0, 100)
-        local amount = math.Clamp(heat / 100, 0, 1)
+        local heat = weapon:GetAshVisualHeat()
+        local amount = math.Clamp((heat - 5) / 95, 0, 1)
+        amount = amount * amount * (3 - 2 * amount)
         local green = Lerp(amount, 1, 0.28)
         local blue = Lerp(amount, 1, 0.16)
         render.SetColorModulation(1, green, blue)
@@ -3691,47 +3735,45 @@ if CLIENT then
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
         local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
-        local nozzleHeat = math.Clamp(wep:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        local nozzleHeat = wep:GetAshVisualHeat()
+        local heatRatio = math.Clamp((nozzleHeat - 30) / 70, 0, 1)
+        heatRatio = heatRatio * heatRatio * (3 - 2 * heatRatio)
 
-        if nozzleHeat > 38 and nowRT >= (wep.AshSteamNext or 0) then
-            wep.AshSteamNext = nowRT + Lerp(nozzleHeat / 100, 0.32, 0.045)
+        if heatRatio > 0.04 and nowRT >= (wep.AshSteamNext or 0) then
+            wep.AshSteamNext = nowRT + Lerp(heatRatio, 0.42, 0.2)
             local steamEmitter = GetPersistentAshEmitter()
             if steamEmitter then
-                local amount = nozzleHeat > 88 and 4 or nozzleHeat > 68 and 3 or nozzleHeat > 48 and 2 or 1
-                for i = 1, amount do
-                    local steamPos = muzzlePos - aimVec * math.Rand(1, 8) + VectorRand() * math.Rand(1, 4)
-                    local steam = steamEmitter:Add(smokeMat, steamPos)
-                    if steam then
-                        steam:SetVelocity(
-                            aimVec * -math.Rand(8, 26)
-                            + Vector(0, 0, math.Rand(18, 42))
-                            + ply:GetVelocity() * 0.08
-                            + VectorRand() * math.Rand(2, 9)
-                        )
-                        steam:SetDieTime(math.Rand(0.8, 1.45))
-                        steam:SetStartAlpha(math.Rand(75, 125) * nozzleHeat / 100)
-                        steam:SetEndAlpha(0)
-                        steam:SetStartSize(math.Rand(8, 14) + nozzleHeat * 0.045)
-                        steam:SetEndSize(math.Rand(27, 44) + nozzleHeat * 0.12)
-                        local soot = math.floor(math.Clamp((nozzleHeat - 38) / 62, 0, 1) * 35)
-                        steam:SetColor(150 - soot, 153 - soot, 155 - soot)
-                        steam:SetGravity(Vector(0, 0, 12))
-                        steam:SetAirResistance(20)
-                    end
+                local steam = steamEmitter:Add(smokeMat, muzzlePos - aimVec * math.Rand(2, 7) + VectorRand() * 1.5)
+                if steam then
+                    steam:SetVelocity(
+                        aimVec * -math.Rand(5, 15)
+                        + Vector(0, 0, math.Rand(15, 26))
+                        + ply:GetVelocity() * 0.06
+                        + VectorRand() * 3
+                    )
+                    steam:SetDieTime(math.Rand(1.05, 1.5))
+                    steam:SetStartAlpha(math.Rand(24, 38) * heatRatio)
+                    steam:SetEndAlpha(0)
+                    steam:SetStartSize(math.Rand(5, 8) + heatRatio * 4)
+                    steam:SetEndSize(math.Rand(22, 32) + heatRatio * 8)
+                    local soot = math.floor(heatRatio * 24)
+                    steam:SetColor(166 - soot, 168 - soot, 169 - soot)
+                    steam:SetGravity(Vector(0, 0, 10))
+                    steam:SetAirResistance(25)
                 end
             end
         end
 
-        if nozzleHeat > 88 then
+        if heatRatio > 0.02 then
             local heatLight = DynamicLight(ply:EntIndex() + 3096)
             if heatLight then
                 heatLight.pos = muzzlePos
                 heatLight.r = 255
-                heatLight.g = 76
-                heatLight.b = 28
-                heatLight.brightness = 0.5 + nozzleHeat / 115
-                heatLight.Decay = 900
-                heatLight.Size = 90 + nozzleHeat * 0.55
+                heatLight.g = 106
+                heatLight.b = 35
+                heatLight.brightness = 0.12 + heatRatio * 0.85
+                heatLight.Decay = 1150
+                heatLight.Size = 42 + heatRatio * 112
                 heatLight.DieTime = CurTime() + 0.08
             end
         end
