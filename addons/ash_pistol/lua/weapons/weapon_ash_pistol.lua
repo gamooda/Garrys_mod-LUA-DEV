@@ -3469,6 +3469,9 @@ if CLIENT then
         if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then
             CachedMuzzleViewModel = nil
             CachedMuzzlePosition = nil
+            CachedMuzzleDirection = nil
+            CachedMuzzleTime = 0
+            CachedMuzzleFrame = -1
             return
         end
 
@@ -3483,7 +3486,14 @@ if CLIENT then
         end
 
         local view = render.GetViewSetup()
-        if not view then return end
+        if not view then
+            CachedMuzzlePosition = nil
+            CachedMuzzleDirection = nil
+            CachedMuzzleViewModel = nil
+            CachedMuzzleTime = 0
+            CachedMuzzleFrame = -1
+            return
+        end
 
         local viewOrigin = view.origin or ply:EyePos()
         local viewAngles = view.angles or ply:EyeAngles()
@@ -3771,7 +3781,10 @@ if CLIENT then
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             CachedMuzzlePosition = nil
+            CachedMuzzleDirection = nil
             CachedMuzzleViewModel = nil
+            CachedMuzzleTime = 0
+            CachedMuzzleFrame = -1
             ResetSuction()
             if StreamEmitter then
                 StreamEmitter:Finish()
@@ -3799,7 +3812,10 @@ if CLIENT then
             StreamAshAccum = 0
             StreamSmokeAccum = 0
             CachedMuzzlePosition = nil
+            CachedMuzzleDirection = nil
             CachedMuzzleViewModel = nil
+            CachedMuzzleTime = 0
+            CachedMuzzleFrame = -1
             ResetSuction()
             if StreamEmitter then
                 StreamEmitter:Finish()
@@ -4592,8 +4608,8 @@ if CLIENT then
 
                 for step = 0, 5 do
                     local t = step / 5
-                    local drift = math.sin(phase + t * 4.2) * (1.1 + hotNozzleRatio * 2.8) * t
-                    local side = math.cos(phase * 0.8 + t * 3.6) * (0.8 + hotNozzleRatio * 2.2) * t
+                    local drift = math.sin(phase + t * 4.2) * (0.25 + hotNozzleRatio * 0.8) * t
+                    local side = math.cos(phase * 0.8 + t * 3.6) * (0.2 + hotNozzleRatio * 0.65) * t
                     local point = hotNozzlePos - forward * (2 + t * (8 + hotNozzleRatio * 7))
                         + up * (t * (5 + hotNozzleRatio * 8) + drift)
                         + right * side
