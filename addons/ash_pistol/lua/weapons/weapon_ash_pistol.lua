@@ -2821,7 +2821,7 @@ if CLIENT then
 
         local previous = anchor
         local curveLength = 0
-        local curveSteps = 32
+        local curveSteps = 20
 
         for step = 1, curveSteps do
             local t = step / curveSteps
@@ -2993,14 +2993,7 @@ if CLIENT then
         local anchorDistance = math.max(0, hitDistance - 34)
         local bestLength = math.max(0, hitDistance - 1)
         local bestPath = nil
-        local candidateAxes = {
-            tangent,
-            -tangent,
-            secondTangent,
-            -secondTangent
-        }
-
-        for _, axis in ipairs(candidateAxes) do
+        local function tryBendAxis(axis)
             local candidate = BuildBendCandidate(
                 startPos,
                 direction,
@@ -3016,6 +3009,14 @@ if CLIENT then
                 bestLength = clearLength
                 bestPath = candidate
             end
+        end
+
+        tryBendAxis(tangent)
+        tryBendAxis(-tangent)
+
+        if bestLength < math.min(maxLength * 0.82, 72) then
+            tryBendAxis(secondTangent)
+            tryBendAxis(-secondTangent)
         end
 
         if bestPath then
