@@ -2738,7 +2738,7 @@ if CLIENT then
     end
 
     local function MeasureEffectPath(path, maxLength, ply, weapon)
-        local samples = math.max(12, math.ceil(maxLength / 9))
+        local samples = math.max(8, math.ceil(maxLength / 15))
         local previous = path.pos
         local previousDistance = 0
 
@@ -2911,16 +2911,17 @@ if CLIENT then
         end
 
         local windLength = math.Clamp(SuctionWindReach, 0, 105)
+        local windPath = suctionPath or SuctionWindData
         if windLength > 0.5 or SuctionWindIntensity > 0.01 then
             SuctionWindData = {
-                pos = muzzlePos,
-                direction = aimVec,
-                length = math.min(windLength, suctionPath and suctionPath.length or windLength),
-                bendDirection = suctionPath and suctionPath.bendDirection,
-                bendAmount = suctionPath and suctionPath.bendAmount or 0,
-                bendStart = suctionPath and suctionPath.bendStart or 0,
-                bendSpan = suctionPath and suctionPath.bendSpan or 1,
-                targetAlong = suctionPath and suctionPath.targetAlong or windLength,
+                pos = suctionPath and muzzlePos or (windPath and windPath.pos or muzzlePos),
+                direction = suctionPath and aimVec or (windPath and windPath.direction or aimVec),
+                length = math.min(windLength, windPath and windPath.length or windLength),
+                bendDirection = windPath and windPath.bendDirection,
+                bendAmount = windPath and windPath.bendAmount or 0,
+                bendStart = windPath and windPath.bendStart or 0,
+                bendSpan = windPath and windPath.bendSpan or 1,
+                targetAlong = windPath and windPath.targetAlong or windLength,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
