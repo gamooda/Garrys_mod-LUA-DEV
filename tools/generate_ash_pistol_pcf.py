@@ -123,52 +123,85 @@ def initial_sphere(cp, a, b, vmin, vmax):
     return op("Position Within Sphere Random", [("control_point_number", "int", cp), ("distance_min", "float", a), ("distance_max", "float", b), ("distance_bias", "vector3", [1.0, 1.0, 1.0]), ("speed_in_local_coordinate_system_min", "vector3", vmin), ("speed_in_local_coordinate_system_max", "vector3", vmax)])
 
 
-def wind_ribbon(name, rate, radius_min, radius_max, life_min, life_max, trail_max, lateral, speed_min, speed_max, pull_amount, twist_amount, spin_rate, c1, c2):
-    e = sys(name, "particle/particle_smokegrenade", 200, ([-145, -58, -58], [145, 58, 58]), c2)
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 3.0))
-    next(a[2] for a in e.a if a[0] == "initializers").extend([along(lateral), offset([-3, -lateral, -lateral], [3, lateral, lateral]), initial_sphere(0, 0.0, 2.0, speed_min, speed_max), life(life_min, life_max), rad(radius_min, radius_max), alpha(78, 166), colour(c1, c2)])
-    next(a[2] for a in e.a if a[0] == "operators").extend([motion([0.0, 0.0, 0.0], 0.45), fade(0.06, 0.67, 1.0), scale(0.9, 0.08), spin(0, spin_rate, [1.0, 0.0, 0.0])])
-    next(a[2] for a in e.a if a[0] == "forces").extend([force(0, pull_amount), twist(twist_amount, [1.0, 0.0, 0.0])])
+def wind_ribbon(name, rate, radius_min, radius_max, life_min, life_max, trail_max, spread, speed_min, speed_max, alpha_min, alpha_max, colour_a, colour_b):
+    e = sys(name, "particle/particle_smokegrenade", 150, ([-145, -58, -58], [145, 58, 58]), colour_b)
+    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, trail_max, 2.0))
+    next(a[2] for a in e.a if a[0] == "initializers").extend([
+        initial_sphere(1, 0.0, 0.8, [speed_min, -4.0, -4.0], [speed_max, 4.0, 4.0]),
+        offset([-0.5, -spread, -spread], [0.5, spread, spread], 1),
+        life(life_min, life_max), rad(radius_min, radius_max), alpha(alpha_min, alpha_max), colour(colour_a, colour_b)
+    ])
+    next(a[2] for a in e.a if a[0] == "operators").extend([
+        motion([0.0, 0.0, 0.0], 0.035), fade(0.025, 0.72, 0.96), scale(0.9, 0.06)
+    ])
+    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 3.5))
     next(a[2] for a in e.a if a[0] == "emitters").append(emitter(rate))
     return e
 
 
 def wind_cloud():
-    e = sys("ash_pistol_wind_cloud", "particle/particle_smokegrenade", 72, ([-145, -60, -60], [145, 60, 60]), [218, 236, 248, 255])
+    e = sys("ash_pistol_wind_cloud", "particle/particle_smokegrenade", 42, ([-145, -60, -60], [145, 60, 60]), [195, 211, 222, 150])
     next(a[2] for a in e.a if a[0] == "renderers").append(renderer())
-    next(a[2] for a in e.a if a[0] == "initializers").extend([along(8.0), offset([-9, -24, -24], [9, 24, 24]), life(0.5, 0.9), rad(5, 10), alpha(24, 64), colour([164, 200, 222, 160], [225, 241, 251, 205])])
-    next(a[2] for a in e.a if a[0] == "operators").extend([motion([0.0, 0.0, 0.0], 1.2), fade(0.14, 0.7, 1.0, 0.8), scale(0.55, 1.7)])
-    next(a[2] for a in e.a if a[0] == "forces").extend([force(0, 150.0), twist(1.45, [1.0, 0.0, 0.0])])
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(21.0))
+    next(a[2] for a in e.a if a[0] == "initializers").extend([
+        initial_sphere(1, 0.0, 1.2, [145, -3, -3], [185, 3, 3]),
+        offset([-1.0, -18.0, -18.0], [1.0, 18.0, 18.0], 1),
+        life(0.32, 0.46), rad(2.4, 4.8), alpha(13, 30),
+        colour([154, 174, 190, 85], [218, 231, 240, 150])
+    ])
+    next(a[2] for a in e.a if a[0] == "operators").extend([
+        motion([0.0, 0.0, 0.0], 0.12), fade(0.05, 0.72, 0.96, 0.7), scale(0.65, 1.25)
+    ])
+    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 2.5))
+    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(9.0))
     return e
 
 
 def wind_motes():
-    e = sys("ash_pistol_wind_motes", "effects/spark", 70, ([-145, -45, -45], [145, 45, 45]), [230, 243, 255, 255])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 18.0, 2.0))
-    next(a[2] for a in e.a if a[0] == "initializers").extend([along(2.0), offset([-4, -15, -15], [4, 15, 15]), initial_sphere(0, 0.0, 2.0, [-145, -16, -16], [-95, 16, 16]), life(0.16, 0.34), rad(0.55, 1.15), alpha(145, 230), colour([165, 217, 248, 255], [247, 253, 255, 255])])
-    next(a[2] for a in e.a if a[0] == "operators").extend([motion([0, 0, 0], 0.24), fade(0.035, 0.62, 1.0), scale(0.9, 0.02), spin(0, 160.0, [1, 0, 0])])
-    next(a[2] for a in e.a if a[0] == "forces").extend([force(0, 280.0), twist(2.1, [1, 0, 0])])
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(30.0))
+    e = sys("ash_pistol_wind_motes", "effects/spark", 80, ([-145, -45, -45], [145, 45, 45]), [222, 239, 248, 255])
+    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 8.0, 1.0))
+    next(a[2] for a in e.a if a[0] == "initializers").extend([
+        initial_sphere(1, 0.0, 0.6, [235, -2.0, -2.0], [315, 2.0, 2.0]),
+        offset([0.0, -25.0, -25.0], [0.0, 25.0, 25.0], 1),
+        life(0.12, 0.21), rad(0.35, 0.72), alpha(105, 190),
+        colour([176, 208, 226, 205], [246, 252, 255, 255])
+    ])
+    next(a[2] for a in e.a if a[0] == "operators").extend([
+        motion([0.0, 0.0, 0.0], 0.01), fade(0.015, 0.76, 0.98), scale(0.9, 0.02)
+    ])
+    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(17.0))
     return e
 
 
 def surface_flow():
     e = sys("ash_pistol_surface_flow", "particle/particle_smokegrenade", 90, ([-32, -32, -22], [32, 32, 22]), [224, 240, 251, 255])
-    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 27.0, 3.0))
-    next(a[2] for a in e.a if a[0] == "initializers").extend([initial_sphere(1, 1.5, 9.0, [24, -8, -1], [48, 8, 1]), offset([-2, -17, -2], [2, 17, 2], 1), life(0.28, 0.54), rad(1.05, 2.4), alpha(54, 128), colour([171, 214, 242, 205], [247, 252, 255, 255])])
-    next(a[2] for a in e.a if a[0] == "operators").extend([motion([0, 0, 0], 0.74), fade(0.07, 0.68, 1.0), scale(0.86, 0.06), spin(1, 240.0, [0, 0, 1])])
-    next(a[2] for a in e.a if a[0] == "forces").append(twist(2.2, [0, 0, 1]))
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(34.0))
+    next(a[2] for a in e.a if a[0] == "renderers").append(renderer(True, 16.0, 2.0))
+    next(a[2] for a in e.a if a[0] == "initializers").extend([
+        initial_sphere(1, 0.0, 0.8, [58, -4, -1.5], [88, 4, 1.5]),
+        offset([-0.5, -15.0, -1.5], [0.5, 15.0, 1.5], 1),
+        life(0.17, 0.28), rad(0.75, 1.6), alpha(45, 110),
+        colour([172, 202, 220, 160], [240, 248, 252, 230])
+    ])
+    next(a[2] for a in e.a if a[0] == "operators").extend([
+        motion([0, 0, 0], 0.08), fade(0.025, 0.74, 0.96), scale(0.85, 0.05)
+    ])
+    next(a[2] for a in e.a if a[0] == "forces").append(force(0, 1.5))
+    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(20.0))
     return e
 
 
 def surface_dust():
     e = sys("ash_pistol_surface_dust", "particle/particle_smokegrenade", 60, ([-32, -32, -22], [32, 32, 22]), [224, 240, 251, 255])
     next(a[2] for a in e.a if a[0] == "renderers").append(renderer())
-    next(a[2] for a in e.a if a[0] == "initializers").extend([initial_sphere(1, 2.0, 12.0, [5, -8, -1], [26, 8, 1]), offset([-4, -17, -2], [4, 17, 2], 1), life(0.42, 0.72), rad(3.2, 6.8), alpha(20, 46), colour([173, 209, 231, 125], [232, 245, 254, 175])])
-    next(a[2] for a in e.a if a[0] == "operators").extend([motion([0, 0, 0], 1.35), fade(0.12, 0.72, 1.0, 0.7), scale(0.52, 1.9)])
-    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(17.0))
+    next(a[2] for a in e.a if a[0] == "initializers").extend([
+        initial_sphere(1, 0.0, 1.5, [34, -3, -1], [54, 3, 2]),
+        offset([-2.0, -18.0, -2.0], [2.0, 18.0, 2.0], 1),
+        life(0.24, 0.4), rad(2.2, 4.6), alpha(12, 36),
+        colour([164, 186, 198, 80], [224, 236, 244, 145])
+    ])
+    next(a[2] for a in e.a if a[0] == "operators").extend([
+        motion([0, 0, 0], 0.16), fade(0.05, 0.76, 0.98, 0.65), scale(0.58, 1.25)
+    ])
+    next(a[2] for a in e.a if a[0] == "emitters").append(emitter(8.0))
     return e
 
 
@@ -199,8 +232,8 @@ def heat_systems():
 
 
 def wind_systems():
-    a = wind_ribbon("ash_pistol_wind_ribbon_a", 52, 1.8, 3.25, 74, 144, 0.42, 0.68, 8, 48, 5, [-155, -18, -18], [-95, 18, 18], 295, 1.8, 125, [169, 207, 236, 205], [243, 250, 255, 255])
-    b = wind_ribbon("ash_pistol_wind_ribbon_b", 34, 1.05, 2.1, 100, 182, 0.3, 0.51, 5, 34, 8, [-205, -28, -28], [-130, 28, 28], 385, 2.5, -155, [179, 222, 247, 205], [250, 253, 255, 255])
+    a = wind_ribbon("ash_pistol_wind_ribbon_a", 29, 0.9, 1.65, 0.34, 0.48, 18.0, 16.0, 235, 315, 48, 112, [163, 187, 203, 140], [230, 240, 247, 220])
+    b = wind_ribbon("ash_pistol_wind_ribbon_b", 17, 0.62, 1.12, 0.28, 0.4, 13.0, 26.0, 270, 355, 38, 90, [177, 201, 216, 115], [244, 250, 254, 195])
     cloud, motes, surface, dust = wind_cloud(), wind_motes(), surface_flow(), surface_dust()
     wind = root("ash_pistol_suction_wind", [a, b, cloud, motes], [[-150, -75, -75], [150, 75, 75]], [220, 238, 251, 255])
     contact = root("ash_pistol_suction_surface", [surface, dust], [[-36, -36, -28], [36, 36, 28]], [220, 238, 251, 255])

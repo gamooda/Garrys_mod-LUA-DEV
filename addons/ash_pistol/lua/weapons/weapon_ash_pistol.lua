@@ -2526,7 +2526,7 @@ if CLIENT then
             end
 
             if fireIntensity > 0.08 and math.random() < 0.13 * fireIntensity then
-                local glow = state.emitter:Add(fireGlowMat, spawnPos + Vector(0, 0, 2))
+                local glow = state.emitter:Add(emberMat, spawnPos + Vector(0, 0, 2))
                 if glow then
                     glow:SetVelocity(Vector(math.Rand(-5, 5), math.Rand(-5, 5), math.Rand(10, 22)) + normalPush * 0.75)
                     glow:SetDieTime(math.Rand(0.24, 0.42))
