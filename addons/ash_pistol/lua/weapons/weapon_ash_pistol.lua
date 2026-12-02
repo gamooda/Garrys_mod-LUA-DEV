@@ -2609,13 +2609,54 @@ if CLIENT then
     end)
 
     local function GetMuzzlePosition(ply)
+        local eyePos = ply:EyePos()
         local vm = ply:GetViewModel()
+
         if IsValid(vm) and not ply:ShouldDrawLocalPlayer() then
+            local preferred = {
+                "muzzle",
+                "muzzle_flash",
+                "muzzleflash",
+                "muzzleflash1"
+            }
+
+            for _, attachmentName in ipairs(preferred) do
+                local attachmentId = vm:LookupAttachment(attachmentName)
+                if attachmentId and attachmentId > 0 then
+                    local attachment = vm:GetAttachment(attachmentId)
+                    if attachment and attachment.Pos then
+                        local distanceSqr = attachment.Pos:DistToSqr(eyePos)
+                        if distanceSqr > 16 and distanceSqr < 10000 then
+                            return attachment.Pos
+                        end
+                    end
+                end
+            end
+
+            local attachments = vm:GetAttachments()
+            if attachments then
+                for _, info in pairs(attachments) do
+                    local name = string.lower(info.name or "")
+                    if string.find(name, "muzzle", 1, true) or string.find(name, "flash", 1, true) then
+                        local attachmentId = info.id
+                        if attachmentId and attachmentId > 0 then
+                            local attachment = vm:GetAttachment(attachmentId)
+                            if attachment and attachment.Pos then
+                                local distanceSqr = attachment.Pos:DistToSqr(eyePos)
+                                if distanceSqr > 16 and distanceSqr < 10000 then
+                                    return attachment.Pos
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+
             local pos, ang = vm:GetBonePosition(0)
             if pos and ang then
                 local muzzlePos = pos + ang:Forward() * -6 + ang:Right() * 3.5 + ang:Up() * 20
-                local dist = muzzlePos:DistToSqr(ply:EyePos())
-                if dist > 4 and dist < 3600 then
+                local distanceSqr = muzzlePos:DistToSqr(eyePos)
+                if distanceSqr > 4 and distanceSqr < 10000 then
                     return muzzlePos
                 end
             end
@@ -2632,7 +2673,6 @@ if CLIENT then
             end
         end
 
-        local eyePos = ply:EyePos()
         local aim = ply:EyeAngles()
         return eyePos + aim:Forward() * 26 + aim:Right() * 7 - aim:Up() * 5
     end
@@ -2640,46 +2680,66 @@ if CLIENT then
     local function GetClearMuzzlePosition(ply, weapon, muzzlePos, direction)
         direction = direction:GetNormalized()
         local filter = {ply, weapon}
+        local radius = 2.4
+        local mins = Vector(-radius, -radius, -radius)
+        local maxs = Vector(radius, radius, radius)
 
-        for offset = 0, 72, 2 do
-            local candidate = muzzlePos - direction * offset
-            local probe = util.TraceLine({
+        local function IsClearOrigin(candidate)
+            local probe = util.TraceHull({
                 start = candidate,
-                endpos = candidate + direction * 0.5,
+                endpos = candidate + direction * 0.1,
+                mins = mins,
+                maxs = maxs,
                 filter = filter,
                 mask = MASK_SOLID
             })
 
-            if not probe.StartSolid and not probe.AllSolid then
+            return not probe.StartSolid and not probe.AllSolid
+        end
+
+        local eyePos = ply:EyePos()
+        local eyeToMuzzle = muzzlePos - eyePos
+
+        if eyeToMuzzle:LengthSqr() > 1 then
+            local eyeRay = util.TraceHull({
+                start = eyePos,
+                endpos = muzzlePos,
+                mins = Vector(-1, -1, -1),
+                maxs = Vector(1, 1, 1),
+                filter = filter,
+                mask = MASK_SOLID
+            })
+
+            if eyeRay.Hit and not eyeRay.StartSolid and not eyeRay.AllSolid then
+                local towardMuzzle = eyeToMuzzle:GetNormalized()
+                for padding = 2, 22, 2 do
+                    local candidate = eyeRay.HitPos - towardMuzzle * padding
+                    if IsClearOrigin(candidate) then
+                        return candidate
+                    end
+                end
+            end
+        end
+
+        if IsClearOrigin(muzzlePos) then
+            return muzzlePos
+        end
+
+        for offset = 2, 72, 2 do
+            local candidate = muzzlePos - direction * offset
+            if IsClearOrigin(candidate) then
                 return candidate
             end
         end
 
-        local eyePos = ply:EyePos()
-        local eyeProbe = util.TraceLine({
-            start = eyePos,
-            endpos = eyePos + direction * 0.5,
-            filter = filter,
-            mask = MASK_SOLID
-        })
-
-        if not eyeProbe.StartSolid and not eyeProbe.AllSolid then
-            return eyePos
+        for offset = 0, 48, 2 do
+            local candidate = eyePos - direction * offset
+            if IsClearOrigin(candidate) then
+                return candidate
+            end
         end
 
-        local fallback = ply:GetPos() + Vector(0, 0, 36)
-        local fallbackProbe = util.TraceLine({
-            start = fallback,
-            endpos = fallback + direction * 0.5,
-            filter = filter,
-            mask = MASK_SOLID
-        })
-
-        if not fallbackProbe.StartSolid and not fallbackProbe.AllSolid then
-            return fallback
-        end
-
-        return muzzlePos - direction * 72
+        return eyePos
     end
 
     local function GetTraceLimitedLength(startPos, direction, maxLength, ply, weapon, extent, mask, safetyMargin)
@@ -2705,206 +2765,20 @@ if CLIENT then
 
 
     local function GetEffectPathPoint(path, distance)
-        distance = math.max(tonumber(distance) or 0, 0)
-
-        if path.pathPoints and path.pathDistances and #path.pathPoints > 1 then
-            local points = path.pathPoints
-            local distances = path.pathDistances
-            distance = math.Clamp(distance, 0, math.max(path.length or distances[#distances] or 0, 0))
-
-            local low = 1
-            local high = #points
-
-            while low < high - 1 do
-                local middle = math.floor((low + high) * 0.5)
-                if distances[middle] < distance then
-                    low = middle
-                else
-                    high = middle
-                end
-            end
-
-            local span = distances[high] - distances[low]
-            local fraction = span > 0.001 and math.Clamp((distance - distances[low]) / span, 0, 1) or 0
-            return points[low] + (points[high] - points[low]) * fraction
-        end
-
-        local pos = path.pos
-        local direction = path.direction
-        local bendDirection = path.bendDirection
-        local bendAmount = path.bendAmount or 0
-
-        if not bendDirection or bendAmount <= 0.01 then
-            return pos + direction * distance
-        end
-
-        local bendStart = path.bendStart or 0
-        local bendSpan = math.max(path.bendSpan or 1, 1)
-        local progress = math.Clamp((distance - bendStart) / bendSpan, 0, 1)
-        local eased = progress * progress * (3 - 2 * progress)
-        local along = Lerp(eased, distance, path.targetAlong or distance)
-        local side = bendAmount * eased
-
-        if progress >= 1 then
-            side = bendAmount + math.max(0, distance - bendStart - bendSpan) * 0.82
-        end
-
-        return pos + direction * along + bendDirection * side
+        distance = math.Clamp(tonumber(distance) or 0, 0, math.max(path.length or 0, 0))
+        return path.pos + path.direction * distance
     end
 
     local function GetEffectPathDirection(path, distance)
-        local low = math.max(0, distance - 1.5)
-        local high = distance + 1.5
-        local delta = GetEffectPathPoint(path, high) - GetEffectPathPoint(path, low)
-        if delta:LengthSqr() <= 0.001 then return path.direction end
-        return delta:GetNormalized()
+        return path.direction
     end
 
-    local function AddEffectPathPoint(path, point)
-        local points = path.pathPoints
-        local distances = path.pathDistances
-        local previous = points[#points]
-        if not previous then
-            points[1] = point
-            distances[1] = 0
-            return
-        end
-
-        local segmentLength = previous:Distance(point)
-        if segmentLength <= 0.05 then return end
-        points[#points + 1] = point
-        distances[#distances + 1] = distances[#distances] + segmentLength
-    end
-
-    local function BuildBendCandidate(startPos, direction, maxLength, hitDistance, anchorDistance, axis, normal)
-        local path = {
-            pos = startPos,
-            direction = direction,
-            length = 0,
-            bendDirection = axis,
-            bendAmount = 48,
-            bendStart = anchorDistance,
-            bendSpan = 1,
-            targetAlong = anchorDistance,
-            pathPoints = {},
-            pathDistances = {}
-        }
-
-        local prefixSteps = math.max(1, math.ceil(anchorDistance / 7))
-        for step = 0, prefixSteps do
-            AddEffectPathPoint(path, startPos + direction * (anchorDistance * step / prefixSteps))
-        end
-
-        local anchor = startPos + direction * anchorDistance
-        local remaining = math.max(42, math.min(150, maxLength - anchorDistance))
-        local clearGap = math.max(0, hitDistance - anchorDistance)
-        local closeContact = hitDistance < 34
-
-        local forwardOne = closeContact and 0 or math.min(10, clearGap * 0.28)
-        local forwardTwo = closeContact and 0 or math.min(19, clearGap * 0.48)
-        local forwardThree = closeContact and 0 or math.min(28, clearGap * 0.64)
-
-        local controlOne = anchor
-            + axis * (remaining * 0.18)
-            + normal * 6
-            + direction * forwardOne
-
-        local controlTwo = anchor
-            + axis * (remaining * 0.62)
-            + normal * 14
-            + direction * forwardTwo
-
-        local finish = anchor
-            + axis * remaining
-            + normal * 20
-            + direction * forwardThree
-
-        local previous = anchor
-        local curveLength = 0
-        local curveSteps = 20
-
-        for step = 1, curveSteps do
-            local t = step / curveSteps
-            local inverse = 1 - t
-            local point = anchor * (inverse * inverse * inverse)
-                + controlOne * (3 * inverse * inverse * t)
-                + controlTwo * (3 * inverse * t * t)
-                + finish * (t * t * t)
-
-            AddEffectPathPoint(path, point)
-            curveLength = curveLength + previous:Distance(point)
-            previous = point
-        end
-
-        path.length = path.pathDistances[#path.pathDistances] or 0
-        path.bendSpan = math.max(curveLength, 1)
-        path.bendAmount = math.Clamp(remaining * 0.42, 28, 64)
-        path.targetAlong = anchorDistance + forwardThree
-        return path
-    end
-
-    local function MeasureEffectPath(path, maxLength, ply, weapon)
-        if path.pathPoints and path.pathDistances then
-            local points = path.pathPoints
-            local distances = path.pathDistances
-
-            for index = 2, #points do
-                local previous = points[index - 1]
-                local point = points[index]
-                local trace = util.TraceLine({
-                    start = previous,
-                    endpos = point,
-                    filter = {ply, weapon},
-                    mask = MASK_SOLID
-                })
-
-                if trace.StartSolid or trace.AllSolid then
-                    return distances[index - 1] or 0
-                end
-
-                if trace.Hit then
-                    local segmentLength = previous:Distance(point)
-                    local fraction = segmentLength > 0.001 and math.Clamp(previous:Distance(trace.HitPos) / segmentLength, 0, 1) or 0
-                    return math.max(0, (distances[index - 1] or 0) + segmentLength * fraction - 1)
-                end
-            end
-
-            return math.min(distances[#distances] or 0, maxLength)
-        end
-
-        local samples = math.max(8, math.ceil(maxLength / 24))
-        local previous = path.pos
-        local previousDistance = 0
-
-        for step = 1, samples do
-            local distance = maxLength * step / samples
-            local point = GetEffectPathPoint(path, distance)
-            local trace = util.TraceLine({
-                start = previous,
-                endpos = point,
-                filter = {ply, weapon},
-                mask = MASK_SOLID
-            })
-
-            if trace.StartSolid or trace.AllSolid then
-                return previousDistance
-            end
-
-            if trace.Hit then
-                local segmentLength = previous:Distance(point)
-                local fraction = segmentLength > 0.001 and math.Clamp(previous:Distance(trace.HitPos) / segmentLength, 0, 1) or 0
-                return math.max(0, Lerp(fraction, previousDistance, distance) - 1)
-            end
-
-            previous = point
-            previousDistance = distance
-        end
-
-        return maxLength
-    end
-
-    local function BuildEffectPath(startPos, direction, maxLength, ply, weapon)
+    local function BuildEffectPath(startPos, direction, maxLength, ply, weapon, effectRadius)
         direction = direction:GetNormalized()
+        local radius = math.max(tonumber(effectRadius) or 1.5, 0.5)
+        local mins = Vector(-radius, -radius, -radius)
+        local maxs = Vector(radius, radius, radius)
+        local filter = {ply, weapon}
 
         local pathData = {
             pos = startPos,
@@ -2914,27 +2788,38 @@ if CLIENT then
             bendAmount = 0,
             bendStart = 0,
             bendSpan = 1,
-            targetAlong = maxLength
+            targetAlong = maxLength,
+            surfaceHit = false,
+            hitPos = nil,
+            hitNormal = nil,
+            hitDistance = maxLength,
+            blockedStart = false
         }
 
-        if maxLength <= 0 then return pathData end
+        if maxLength <= 0 then
+            pathData.length = 0
+            return pathData
+        end
 
-        local filter = {ply, weapon}
-        local straightTrace = util.TraceLine({
+        local trace = util.TraceHull({
             start = startPos,
             endpos = startPos + direction * maxLength,
+            mins = mins,
+            maxs = maxs,
             filter = filter,
             mask = MASK_SOLID
         })
 
-        if straightTrace.StartSolid or straightTrace.AllSolid then
+        if trace.StartSolid or trace.AllSolid then
             local recovered = false
 
-            for offset = 2, 88, 2 do
+            for offset = 2, 64, 2 do
                 local candidate = startPos - direction * offset
-                local probe = util.TraceLine({
+                local probe = util.TraceHull({
                     start = candidate,
-                    endpos = candidate + direction * 1,
+                    endpos = candidate + direction * 0.1,
+                    mins = mins,
+                    maxs = maxs,
                     filter = filter,
                     mask = MASK_SOLID
                 })
@@ -2942,89 +2827,42 @@ if CLIENT then
                 if not probe.StartSolid and not probe.AllSolid then
                     startPos = candidate
                     pathData.pos = candidate
-                    straightTrace = util.TraceLine({
+                    trace = util.TraceHull({
                         start = candidate,
                         endpos = candidate + direction * maxLength,
+                        mins = mins,
+                        maxs = maxs,
                         filter = filter,
                         mask = MASK_SOLID
                     })
-                    recovered = not straightTrace.StartSolid and not straightTrace.AllSolid
+                    recovered = not trace.StartSolid and not trace.AllSolid
                     if recovered then break end
                 end
             end
 
             if not recovered then
                 pathData.length = 0
+                pathData.blockedStart = true
                 return pathData
             end
         end
 
-        if not straightTrace.Hit then
-            return pathData
-        end
-
-        local hitDistance = startPos:Distance(straightTrace.HitPos)
-        local normal = straightTrace.HitNormal or -direction
-        if normal:Dot(direction) > 0 then normal = -normal end
-        normal:Normalize()
-
-        local tangent = direction - normal * direction:Dot(normal)
-        if tangent:LengthSqr() < 0.01 then
-            local right = direction:Angle():Right()
-            tangent = right - normal * right:Dot(normal)
-        end
-        if tangent:LengthSqr() < 0.01 then
-            local up = Vector(0, 0, 1)
-            tangent = up - normal * up:Dot(normal)
-        end
-        if tangent:LengthSqr() < 0.01 then
-            pathData.length = math.max(0, hitDistance - 1)
-            return pathData
-        end
-        tangent:Normalize()
-
-        local secondTangent = normal:Cross(tangent)
-        if secondTangent:LengthSqr() > 0.01 then
-            secondTangent:Normalize()
-        else
-            secondTangent = Vector(0, 0, 1)
-        end
-
-        local anchorDistance = math.max(0, hitDistance - 34)
-        local bestLength = math.max(0, hitDistance - 1)
-        local bestPath = nil
-        local function tryBendAxis(axis)
-            local candidate = BuildBendCandidate(
-                startPos,
-                direction,
-                maxLength,
-                hitDistance,
-                anchorDistance,
-                axis,
-                normal
-            )
-
-            local clearLength = MeasureEffectPath(candidate, maxLength, ply, weapon)
-            if clearLength > bestLength + 0.5 then
-                bestLength = clearLength
-                bestPath = candidate
+        if trace.Hit then
+            local hitDistance = math.Clamp(startPos:Distance(trace.HitPos), 0, maxLength)
+            local hitNormal = trace.HitNormal or -direction
+            if hitNormal:LengthSqr() > 0.001 then
+                hitNormal:Normalize()
+            else
+                hitNormal = -direction
             end
+
+            pathData.surfaceHit = true
+            pathData.hitPos = trace.HitPos
+            pathData.hitNormal = hitNormal
+            pathData.hitDistance = hitDistance
+            pathData.length = math.Clamp(hitDistance - math.min(1.25, hitDistance * 0.12), 0, maxLength)
         end
 
-        tryBendAxis(tangent)
-        tryBendAxis(-tangent)
-
-        if bestLength < math.min(maxLength * 0.82, 72) then
-            tryBendAxis(secondTangent)
-            tryBendAxis(-secondTangent)
-        end
-
-        if bestPath then
-            bestPath.length = math.min(bestLength, maxLength)
-            return bestPath
-        end
-
-        pathData.length = math.max(0, hitDistance - 1)
         return pathData
     end
 
@@ -3070,12 +2908,12 @@ if CLIENT then
 
         local aimVec = (isFiring and StreamAimVector) or ply:GetAimVector()
         local muzzlePos = GetClearMuzzlePosition(ply, wep, GetMuzzlePosition(ply), aimVec)
-        local firePath = isFiring and BuildEffectPath(muzzlePos, aimVec, math.min(StreamServerRange, 210), ply, wep) or nil
+        local firePath = isFiring and BuildEffectPath(muzzlePos, aimVec, math.min(StreamServerRange, 210), ply, wep, 1.6) or nil
         local fireLength = firePath and firePath.length or 0
-        local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep) or nil
+        local suctionPath = isSucking and BuildEffectPath(muzzlePos, aimVec, 105, ply, wep, 2.0) or nil
         local suctionLength = suctionPath and suctionPath.length or 0
 
-        local windTarget = isSucking and suctionLength > 0.05 and 1 or 0
+        local windTarget = isSucking and (suctionLength > 0.05 or (suctionPath and suctionPath.surfaceHit)) and 1 or 0
         local windRate = windTarget > SuctionWindIntensity and 4.8 or 6
         SuctionWindIntensity = math.Approach(SuctionWindIntensity, windTarget, dt * windRate)
 
@@ -3101,8 +2939,10 @@ if CLIENT then
                 bendStart = windPath and windPath.bendStart or 0,
                 bendSpan = windPath and windPath.bendSpan or 1,
                 targetAlong = windPath and windPath.targetAlong or windLength,
-                pathPoints = windPath and windPath.pathPoints,
-                pathDistances = windPath and windPath.pathDistances,
+                surfaceHit = windPath and windPath.surfaceHit or false,
+                hitPos = windPath and windPath.hitPos,
+                hitNormal = windPath and windPath.hitNormal,
+                hitDistance = windPath and windPath.hitDistance,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
@@ -3125,8 +2965,10 @@ if CLIENT then
             return
         end
 
-        if isSucking and suctionLength > 0.05 then
-            SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
+        if isSucking then
+            if suctionLength > 0.05 then
+                SuckGroundAsh(ply, muzzlePos, aimVec, dt, wep)
+            end
             wep:StartSuctionSound()
             local suctionLight = DynamicLight(ply:EntIndex() + 3072)
             if suctionLight then
@@ -3170,9 +3012,28 @@ if CLIENT then
             nozzleLight.DieTime = CurTime() + 0.08
         end
 
+        if firePath and firePath.surfaceHit and firePath.hitPos and firePath.hitDistance <= 55 then
+            SpawnStreamImpactPuff(firePath.hitPos, firePath.hitNormal)
+            local impactLight = DynamicLight(ply:EntIndex() + 2064)
+            if impactLight then
+                impactLight.pos = firePath.hitPos + firePath.hitNormal * 2
+                impactLight.r = 255
+                impactLight.g = 116
+                impactLight.b = 34
+                impactLight.brightness = 0.9 * throttle
+                impactLight.Decay = 1750
+                impactLight.Size = 120
+                impactLight.DieTime = CurTime() + 0.08
+            end
+        end
+
         if fireLength <= 0.05 then
-            StreamHazeData = nil
-            wep:StopFlameSound()
+            if firePath and firePath.surfaceHit then
+                wep:StartFlameSound()
+            else
+                StreamHazeData = nil
+                wep:StopFlameSound()
+            end
             if StreamEmitter then
                 StreamEmitter:Finish()
                 StreamEmitter = nil
@@ -3185,13 +3046,15 @@ if CLIENT then
             pos = muzzlePos,
             direction = aimVec,
             length = fireLength,
-            bendDirection = firePath and firePath.bendDirection,
-            bendAmount = firePath and firePath.bendAmount or 0,
-            bendStart = firePath and firePath.bendStart or 0,
-            bendSpan = firePath and firePath.bendSpan or 1,
-            targetAlong = firePath and firePath.targetAlong or fireLength,
-            pathPoints = firePath and firePath.pathPoints,
-            pathDistances = firePath and firePath.pathDistances,
+            bendDirection = nil,
+            bendAmount = 0,
+            bendStart = 0,
+            bendSpan = 1,
+            targetAlong = fireLength,
+            surfaceHit = firePath and firePath.surfaceHit or false,
+            hitPos = firePath and firePath.hitPos,
+            hitNormal = firePath and firePath.hitNormal,
+            hitDistance = firePath and firePath.hitDistance,
             untilTime = RealTime() + 0.08
         }
 
@@ -3419,7 +3282,7 @@ if CLIENT then
         if not pos or not direction or direction:LengthSqr() < 0.1 then return end
 
         local length = math.Clamp(data.length or 0, 0, 105)
-        if length <= 0.05 then return end
+        local hasSurfaceContact = data.surfaceHit and data.hitPos and data.hitNormal
 
         local angle = direction:Angle()
         local right = angle:Right()
@@ -3429,6 +3292,52 @@ if CLIENT then
         local fade = math.Clamp((data.untilTime - now) / 0.16, 0, 1) * intensity
         if fade <= 0.005 then return end
         local scroll = (now * -2.4) % 1000
+
+        local function DrawSurfaceContact()
+            if not hasSurfaceContact then return end
+
+            local normal = data.hitNormal:GetNormalized()
+            local slide = direction - normal * direction:Dot(normal)
+
+            if slide:LengthSqr() < 0.01 then
+                slide = right - normal * right:Dot(normal)
+            end
+            if slide:LengthSqr() < 0.01 then
+                slide = Vector(0, 0, 1) - normal * normal.z
+            end
+            if slide:LengthSqr() < 0.01 then return end
+            slide:Normalize()
+
+            local side = normal:Cross(slide)
+            if side:LengthSqr() < 0.01 then return end
+            side:Normalize()
+
+            render.SetMaterial(suctionWindMat)
+
+            for strand = 1, 4 do
+                local phase = now * 2.5 + strand * math.pi * 0.5
+                local sign = strand % 2 == 0 and -1 or 1
+                render.StartBeam(6)
+
+                for step = 0, 5 do
+                    local t = step / 5
+                    local along = (t - 0.5) * (26 + strand * 3)
+                    local wave = math.sin(t * 4.2 + phase) * (2.5 + strand * 0.45)
+                    local point = data.hitPos + normal * 1.8 + slide * (along + math.sin(phase) * 3)
+                        + side * (wave + sign * strand * 1.7)
+                    local width = 0.2 + math.sin(t * math.pi) * (1.1 + strand * 0.22)
+                    local alpha = math.floor((24 + math.sin(t * math.pi) * 62) * fade)
+                    render.AddBeam(point, width, scroll + t * 1.4 + strand * 0.2, Color(210, 229, 241, alpha))
+                end
+
+                render.EndBeam()
+            end
+        end
+
+        if length <= 0.05 then
+            DrawSurfaceContact()
+            return
+        end
 
         render.SetMaterial(suctionWindMat)
 
@@ -3520,6 +3429,8 @@ if CLIENT then
             local alpha = math.floor((10 + shapeT * 24) * fade)
             render.DrawSprite(puffPos, size, size, Color(190, 208, 220, alpha))
         end
+
+        DrawSurfaceContact()
     end)
 
     hook.Add("PostDrawTranslucentRenderables", "AshPistol_FlameArc", function(bDrawingDepth, bDrawingSkybox)
