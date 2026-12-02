@@ -634,6 +634,7 @@ if SERVER then
 
     SWEP.StartAshDissolveServer = StartAshDissolve
     SWEP.ZeroRagdollVelocity = ZeroRagdollVelocity
+    SWEP.TryIgniteAshClouds = TryIgniteAshClouds
 end
 
 
@@ -790,7 +791,9 @@ function SWEP:PrimaryAttack()
         local hitPos = tr.HitPos
         local streamLength = maxRange
 
-        TryIgniteAshClouds(owner, self, shootPos, aimVec, maxRange)
+        if self.TryIgniteAshClouds then
+            self.TryIgniteAshClouds(owner, self, shootPos, aimVec, maxRange)
+        end
 
         if IsValid(tr.Entity) and tr.Entity ~= owner then
             local reaction = GetMaterialReaction(tr.Entity)
@@ -988,6 +991,22 @@ if CLIENT then
         end
 
         self.AshWorldModel:DrawModel()
+
+        if self:GetNW2Float("AshPistol_Heat", 0) > 0.5 and self.DrawAshHeatIndicator then
+            local attachments = self.AshWorldModel:GetAttachments()
+            if attachments then
+                for _, info in pairs(attachments) do
+                    local name = string.lower(info.name or "")
+                    if string.find(name, "muzzle", 1, true) or string.find(name, "flash", 1, true) then
+                        local attachment = self.AshWorldModel:GetAttachment(info.id)
+                        if attachment and attachment.Pos and attachment.Ang then
+                            self:DrawAshHeatIndicator(attachment.Pos, attachment.Ang:Forward())
+                            break
+                        end
+                    end
+                end
+            end
+        end
     end
 
     local ashMat = Material("particle/smokesprites_0001")
@@ -3091,33 +3110,6 @@ if CLIENT then
         end
     end)
 
-    hook.Add("HUDPaint", "AshPistol_NozzleHeatHUD", function()
-        local ply = LocalPlayer()
-        if not IsValid(ply) then return end
-        local weapon = ply:GetActiveWeapon()
-        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
-
-        local heat = math.Clamp(weapon:GetNW2Float("AshPistol_Heat", 0), 0, 100)
-        local overheatUntil = weapon:GetNW2Float("AshPistol_OverheatedUntil", 0)
-        if heat < 0.8 and overheatUntil <= CurTime() then return end
-
-        local width = 154
-        local x = ScrW() * 0.5 - width * 0.5
-        local y = ScrH() * 0.5 + 26
-        draw.RoundedBox(4, x, y, width, 8, Color(12, 13, 17, 185))
-
-        local fill = math.floor((width - 4) * heat / 100)
-        if fill > 0 then
-            local red = math.floor(Lerp(heat / 100, 125, 255))
-            local green = math.floor(Lerp(heat / 100, 190, 78))
-            draw.RoundedBox(3, x + 2, y + 2, fill, 4, Color(red, green, 38, 235))
-        end
-
-        local label = overheatUntil > CurTime() and "NOZZLE OVERHEATED" or "NOZZLE HEAT"
-        local textColor = overheatUntil > CurTime() and Color(255, 105, 72, 235) or Color(225, 225, 230, 205)
-        draw.SimpleText(label, "DermaDefaultBold", ScrW() * 0.5, y - 5, textColor, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
-    end)
-
     local StreamEmitter = nil
     local StreamAccum = 0
     local StreamAshAccum = 0
@@ -3136,6 +3128,52 @@ if CLIENT then
     local SuctionWindData = nil
     local SuctionWindIntensity = 0
     local SuctionWindReach = 0
+
+    function SWEP:DrawAshHeatIndicator(pos, direction)
+        if not pos or not direction then return end
+
+        local heat = math.Clamp(self:GetNW2Float("AshPistol_Heat", 0), 0, 100)
+        if heat <= 0.5 then return end
+
+        local forward = direction:GetNormalized()
+        local angle = forward:Angle()
+        local right = angle:Right()
+        local up = angle:Up()
+        local heatRatio = heat / 100
+        local colorGreen = math.floor(Lerp(heatRatio, 178, 38))
+        local colorBlue = math.floor(Lerp(heatRatio, 66, 12))
+        local pulse = 0.88 + math.sin(RealTime() * 8) * 0.12 * heatRatio
+
+        render.SetMaterial(emberMat)
+
+        for i = 0, 7 do
+            local segmentHeat = math.Clamp((heat - i * 12.5) / 12.5, 0, 1)
+            if segmentHeat > 0 then
+                local ringAngle = i * math.pi * 0.25
+                local ringOffset = right * math.cos(ringAngle) * 3.1 + up * math.sin(ringAngle) * 3.1
+                local dotPos = pos - forward * 2.2 + ringOffset
+                local brightness = segmentHeat * pulse
+                local size = 1.3 + brightness * 1.7
+                render.DrawSprite(dotPos, size, size, Color(255, colorGreen, colorBlue, math.floor(70 + brightness * 185)))
+            end
+        end
+
+        local glowSize = 4 + heatRatio * 13
+        render.DrawSprite(pos - forward * 1.5, glowSize, glowSize, Color(255, colorGreen, colorBlue, math.floor(heatRatio * 82)))
+    end
+
+    hook.Add("PostDrawTranslucentRenderables", "AshPistol_FirstPersonHeatIndicator", function(bDrawingDepth, bDrawingSkybox)
+        if bDrawingDepth or bDrawingSkybox then return end
+
+        local ply = LocalPlayer()
+        if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() then return end
+
+        local weapon = ply:GetActiveWeapon()
+        if not IsValid(weapon) or weapon:GetClass() ~= "weapon_ash_pistol" then return end
+        if not CachedMuzzlePosition or CachedMuzzleViewModel ~= ply:GetViewModel() or RealTime() - CachedMuzzleTime > 0.15 then return end
+
+        weapon:DrawAshHeatIndicator(CachedMuzzlePosition, ply:EyeAngles():Forward())
+    end)
 
     local function SpawnStreamImpactPuff(pos, normal)
         local now = RealTime()
