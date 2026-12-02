@@ -2706,6 +2706,29 @@ if CLIENT then
 
     local function GetEffectPathPoint(path, distance)
         distance = math.max(tonumber(distance) or 0, 0)
+
+        if path.pathPoints and path.pathDistances and #path.pathPoints > 1 then
+            local points = path.pathPoints
+            local distances = path.pathDistances
+            distance = math.Clamp(distance, 0, math.max(path.length or distances[#distances] or 0, 0))
+
+            local low = 1
+            local high = #points
+
+            while low < high - 1 do
+                local middle = math.floor((low + high) * 0.5)
+                if distances[middle] < distance then
+                    low = middle
+                else
+                    high = middle
+                end
+            end
+
+            local span = distances[high] - distances[low]
+            local fraction = span > 0.001 and math.Clamp((distance - distances[low]) / span, 0, 1) or 0
+            return points[low] + (points[high] - points[low]) * fraction
+        end
+
         local pos = path.pos
         local direction = path.direction
         local bendDirection = path.bendDirection
@@ -2737,7 +2760,118 @@ if CLIENT then
         return delta:GetNormalized()
     end
 
+    local function AddEffectPathPoint(path, point)
+        local points = path.pathPoints
+        local distances = path.pathDistances
+        local previous = points[#points]
+        if not previous then
+            points[1] = point
+            distances[1] = 0
+            return
+        end
+
+        local segmentLength = previous:Distance(point)
+        if segmentLength <= 0.05 then return end
+        points[#points + 1] = point
+        distances[#distances + 1] = distances[#distances] + segmentLength
+    end
+
+    local function BuildBendCandidate(startPos, direction, maxLength, hitDistance, anchorDistance, axis, normal)
+        local path = {
+            pos = startPos,
+            direction = direction,
+            length = 0,
+            bendDirection = axis,
+            bendAmount = 48,
+            bendStart = anchorDistance,
+            bendSpan = 1,
+            targetAlong = anchorDistance,
+            pathPoints = {},
+            pathDistances = {}
+        }
+
+        local prefixSteps = math.max(1, math.ceil(anchorDistance / 7))
+        for step = 0, prefixSteps do
+            AddEffectPathPoint(path, startPos + direction * (anchorDistance * step / prefixSteps))
+        end
+
+        local anchor = startPos + direction * anchorDistance
+        local remaining = math.max(42, math.min(150, maxLength - anchorDistance))
+        local clearGap = math.max(0, hitDistance - anchorDistance)
+        local closeContact = hitDistance < 34
+
+        local forwardOne = closeContact and 0 or math.min(10, clearGap * 0.28)
+        local forwardTwo = closeContact and 0 or math.min(19, clearGap * 0.48)
+        local forwardThree = closeContact and 0 or math.min(28, clearGap * 0.64)
+
+        local controlOne = anchor
+            + axis * (remaining * 0.18)
+            + normal * 6
+            + direction * forwardOne
+
+        local controlTwo = anchor
+            + axis * (remaining * 0.62)
+            + normal * 14
+            + direction * forwardTwo
+
+        local finish = anchor
+            + axis * remaining
+            + normal * 20
+            + direction * forwardThree
+
+        local previous = anchor
+        local curveLength = 0
+        local curveSteps = 32
+
+        for step = 1, curveSteps do
+            local t = step / curveSteps
+            local inverse = 1 - t
+            local point = anchor * (inverse * inverse * inverse)
+                + controlOne * (3 * inverse * inverse * t)
+                + controlTwo * (3 * inverse * t * t)
+                + finish * (t * t * t)
+
+            AddEffectPathPoint(path, point)
+            curveLength = curveLength + previous:Distance(point)
+            previous = point
+        end
+
+        path.length = path.pathDistances[#path.pathDistances] or 0
+        path.bendSpan = math.max(curveLength, 1)
+        path.bendAmount = math.Clamp(remaining * 0.42, 28, 64)
+        path.targetAlong = anchorDistance + forwardThree
+        return path
+    end
+
     local function MeasureEffectPath(path, maxLength, ply, weapon)
+        if path.pathPoints and path.pathDistances then
+            local points = path.pathPoints
+            local distances = path.pathDistances
+
+            for index = 2, #points do
+                local previous = points[index - 1]
+                local point = points[index]
+                local trace = util.TraceLine({
+                    start = previous,
+                    endpos = point,
+                    filter = {ply, weapon},
+                    mask = MASK_SOLID
+                })
+
+                if trace.StartSolid or trace.AllSolid then
+                    return distances[index - 1] or 0
+                end
+
+                if trace.Hit then
+                    local segmentLength = previous:Distance(point)
+                    local fraction = segmentLength > 0.001 and math.Clamp(previous:Distance(trace.HitPos) / segmentLength, 0, 1) or 0
+                    return math.max(0, (distances[index - 1] or 0) + segmentLength * fraction - 1)
+                end
+            end
+
+            return math.min(distances[#distances] or 0, maxLength)
+        end
+
         local samples = math.max(8, math.ceil(maxLength / 24))
         local previous = path.pos
         local previousDistance = 0
@@ -2770,9 +2904,11 @@ if CLIENT then
     end
 
     local function BuildEffectPath(startPos, direction, maxLength, ply, weapon)
+        direction = direction:GetNormalized()
+
         local pathData = {
             pos = startPos,
-            direction = direction:GetNormalized(),
+            direction = direction,
             length = maxLength,
             bendDirection = nil,
             bendAmount = 0,
@@ -2783,65 +2919,107 @@ if CLIENT then
 
         if maxLength <= 0 then return pathData end
 
+        local filter = {ply, weapon}
         local straightTrace = util.TraceLine({
             start = startPos,
-            endpos = startPos + pathData.direction * maxLength,
-            filter = {ply, weapon},
+            endpos = startPos + direction * maxLength,
+            filter = filter,
             mask = MASK_SOLID
         })
 
-        if straightTrace.StartSolid or straightTrace.AllSolid or not straightTrace.Hit then
+        if straightTrace.StartSolid or straightTrace.AllSolid then
+            local recovered = false
+
+            for offset = 2, 88, 2 do
+                local candidate = startPos - direction * offset
+                local probe = util.TraceLine({
+                    start = candidate,
+                    endpos = candidate + direction * 1,
+                    filter = filter,
+                    mask = MASK_SOLID
+                })
+
+                if not probe.StartSolid and not probe.AllSolid then
+                    startPos = candidate
+                    pathData.pos = candidate
+                    straightTrace = util.TraceLine({
+                        start = candidate,
+                        endpos = candidate + direction * maxLength,
+                        filter = filter,
+                        mask = MASK_SOLID
+                    })
+                    recovered = not straightTrace.StartSolid and not straightTrace.AllSolid
+                    if recovered then break end
+                end
+            end
+
+            if not recovered then
+                pathData.length = 0
+                return pathData
+            end
+        end
+
+        if not straightTrace.Hit then
             return pathData
         end
 
         local hitDistance = startPos:Distance(straightTrace.HitPos)
-        local normal = straightTrace.HitNormal or -pathData.direction
-        local tangent = pathData.direction - normal * pathData.direction:Dot(normal)
+        local normal = straightTrace.HitNormal or -direction
+        if normal:Dot(direction) > 0 then normal = -normal end
+        normal:Normalize()
 
+        local tangent = direction - normal * direction:Dot(normal)
         if tangent:LengthSqr() < 0.01 then
-            local right = pathData.direction:Angle():Right()
+            local right = direction:Angle():Right()
             tangent = right - normal * right:Dot(normal)
         end
-
         if tangent:LengthSqr() < 0.01 then
             local up = Vector(0, 0, 1)
             tangent = up - normal * up:Dot(normal)
         end
-
         if tangent:LengthSqr() < 0.01 then
             pathData.length = math.max(0, hitDistance - 1)
             return pathData
         end
-
         tangent:Normalize()
 
-        local bendStart = math.max(0, hitDistance - 52)
-        local bendSpan = math.max(14, math.min(54, hitDistance - bendStart + 12))
-        local bendAmount = math.Clamp(40 + (52 - hitDistance) * 0.35, 40, 62)
-        local bestPath = nil
-        local bestLength = math.max(0, hitDistance - 1)
+        local secondTangent = normal:Cross(tangent)
+        if secondTangent:LengthSqr() > 0.01 then
+            secondTangent:Normalize()
+        else
+            secondTangent = Vector(0, 0, 1)
+        end
 
-        for sign = 1, -1, -2 do
-            local candidate = {
-                pos = startPos,
-                direction = pathData.direction,
-                length = maxLength,
-                bendDirection = tangent * sign,
-                bendAmount = bendAmount,
-                bendStart = bendStart,
-                bendSpan = bendSpan,
-                targetAlong = math.max(0, hitDistance - 2.5)
-            }
+        local anchorDistance = math.max(0, hitDistance - 34)
+        local bestLength = math.max(0, hitDistance - 1)
+        local bestPath = nil
+        local candidateAxes = {
+            tangent,
+            -tangent,
+            secondTangent,
+            -secondTangent
+        }
+
+        for _, axis in ipairs(candidateAxes) do
+            local candidate = BuildBendCandidate(
+                startPos,
+                direction,
+                maxLength,
+                hitDistance,
+                anchorDistance,
+                axis,
+                normal
+            )
 
             local clearLength = MeasureEffectPath(candidate, maxLength, ply, weapon)
-            if clearLength > bestLength then
+            if clearLength > bestLength + 0.5 then
                 bestLength = clearLength
                 bestPath = candidate
             end
         end
 
         if bestPath then
-            bestPath.length = bestLength
+            bestPath.length = math.min(bestLength, maxLength)
             return bestPath
         end
 
@@ -2922,6 +3100,8 @@ if CLIENT then
                 bendStart = windPath and windPath.bendStart or 0,
                 bendSpan = windPath and windPath.bendSpan or 1,
                 targetAlong = windPath and windPath.targetAlong or windLength,
+                pathPoints = windPath and windPath.pathPoints,
+                pathDistances = windPath and windPath.pathDistances,
                 intensity = SuctionWindIntensity,
                 untilTime = nowRT + 0.16
             }
@@ -3009,6 +3189,8 @@ if CLIENT then
             bendStart = firePath and firePath.bendStart or 0,
             bendSpan = firePath and firePath.bendSpan or 1,
             targetAlong = firePath and firePath.targetAlong or fireLength,
+            pathPoints = firePath and firePath.pathPoints,
+            pathDistances = firePath and firePath.pathDistances,
             untilTime = RealTime() + 0.08
         }
 
@@ -3019,7 +3201,7 @@ if CLIENT then
         end
 
         if fireLength < 18 then
-            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], muzzlePos + aimVec * 0.15)
+            local shortFlame = StreamEmitter:Add(flameMats[math.random(1, #flameMats)], GetEffectPathPoint(firePath, 0))
             if shortFlame then
                 local shortSpeed = math.Clamp(40 + fireLength * 5, 40, 85)
                 shortFlame:SetVelocity(aimVec * shortSpeed + ply:GetVelocity() * 0.2)
