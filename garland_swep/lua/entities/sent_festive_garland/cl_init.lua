@@ -1,143 +1,34 @@
 include("shared.lua")
 
+function ENT:Initialize()
+    self:SetRenderBounds(Vector(-320, -320, -320), Vector(320, 320, 320))
+end
+
 local wireMaterial = Material("cable/cable2")
 local glowMaterial = Material("sprites/light_glow02_add")
-local coreMaterial = Material("sprites/glow04_noz")
+local coreMaterial = Material("sprites/light_glow02_add")
 
 local bulbPalette = {
-    Color(255, 45, 55),
-    Color(75, 255, 100),
-    Color(70, 150, 255),
-    Color(255, 220, 65),
-    Color(220, 75, 255),
-    Color(65, 235, 255),
-    Color(255, 135, 45)
+    Color(255, 35, 45),
+    Color(55, 255, 85),
+    Color(55, 125, 255),
+    Color(255, 220, 45),
+    Color(210, 65, 255)
 }
-
-local nodeCount = 28
-
-function ENT:UpdateRope()
-    local startEntity = self:GetStartEntity()
-    local endEntity = self:GetEndEntity()
-
-    if not IsValid(startEntity) or not IsValid(endEntity) then return end
-
-    local startPos = self:GetAnchorPosition(true)
-    local endPos = self:GetAnchorPosition(false)
-    local distance = startPos:Distance(endPos)
-
-    if not self.Points then
-        self.Points = {}
-        self.PreviousPoints = {}
-
-        for i = 1, nodeCount + 1 do
-            local fraction = (i - 1) / nodeCount
-            local sag = math.sin(fraction * math.pi) * math.min(distance * 0.08, 90)
-            local point = LerpVector(fraction, startPos, endPos) - Vector(0, 0, sag)
-            self.Points[i] = point
-            self.PreviousPoints[i] = point
-        end
-    end
-
-    local restLength = self:GetNWFloat("RestLength", 0)
-    if restLength <= 0 then
-        restLength = distance + math.max(8, distance * 0.02)
-    else
-        restLength = math.max(restLength, distance + 5)
-    end
-
-    local segmentLength = restLength / nodeCount
-    local deltaTime = math.min(FrameTime(), 0.025)
-    local gravity = Vector(0, 0, -570)
-
-    for i = 2, nodeCount do
-        local current = self.Points[i]
-        local velocity = (current - self.PreviousPoints[i]) * 0.986
-        self.PreviousPoints[i] = current
-        self.Points[i] = current + velocity + gravity * (deltaTime * deltaTime)
-    end
-
-    self.Points[1] = startPos
-    self.Points[nodeCount + 1] = endPos
-
-    self.CollisionFrame = (self.CollisionFrame or 0) + 1
-    if self.CollisionFrame % 2 == 0 then
-        local filter = {self, startEntity, endEntity}
-        for i = 2, nodeCount do
-            local previous = self.PreviousPoints[i]
-            local current = self.Points[i]
-            local trace = util.TraceHull({
-                start = previous,
-                endpos = current,
-                mins = Vector(-2, -2, -2),
-                maxs = Vector(2, 2, 2),
-                filter = filter,
-                mask = MASK_SOLID
-            })
-
-            if trace.Hit then
-                local corrected = trace.HitPos + trace.HitNormal * 2
-                self.Points[i] = corrected
-                self.PreviousPoints[i] = corrected
-            end
-        end
-    end
-
-    for iteration = 1, 6 do
-        self.Points[1] = startPos
-        self.Points[nodeCount + 1] = endPos
-
-        for i = 1, nodeCount do
-            local first = self.Points[i]
-            local second = self.Points[i + 1]
-            local difference = second - first
-            local currentLength = difference:Length()
-
-            if currentLength > 0 then
-                local correction = difference * ((currentLength - segmentLength) / currentLength)
-
-                if i == 1 then
-                    self.Points[i + 1] = second - correction
-                elseif i == nodeCount then
-                    self.Points[i] = first + correction
-                else
-                    self.Points[i] = first + correction * 0.5
-                    self.Points[i + 1] = second - correction * 0.5
-                end
-            end
-        end
-    end
-
-    self.Points[1] = startPos
-    self.Points[nodeCount + 1] = endPos
-    self.CurrentRopeLength = restLength
-end
-
-function ENT:GetRopePoint(fraction)
-    if not self.Points then return self:GetPos() end
-
-    local scaled = math.Clamp(fraction, 0, 1) * nodeCount
-    local index = math.floor(scaled) + 1
-    if index >= nodeCount + 1 then
-        return self.Points[nodeCount + 1]
-    end
-
-    return LerpVector(scaled - index + 1, self.Points[index], self.Points[index + 1])
-end
 
 local function getBulbColor(index, count, mode, time)
     local base = bulbPalette[(index - 1) % #bulbPalette + 1]
     local intensity = 1
 
     if mode == 2 then
-        base = HSVToColor((time * 48 + index * 17) % 360, 0.92, 1)
+        base = HSVToColor((time * 48 + index * 19) % 360, 0.95, 1)
     elseif mode == 3 then
-        local runner = math.floor(time * 8) % count + 1
+        local runner = math.floor(time * 10) % count + 1
         local difference = math.abs(index - runner)
         difference = math.min(difference, count - difference)
-        intensity = difference == 0 and 1 or difference == 1 and 0.52 or 0.12
+        intensity = difference == 0 and 1 or difference == 1 and 0.62 or 0.14
     elseif mode == 4 then
-        intensity = 0.28 + 0.72 * (0.5 + 0.5 * math.sin(time * 7 + index * 2.3))
+        intensity = 0.3 + 0.7 * (0.5 + 0.5 * math.sin(time * 8 + index * 2.1))
     end
 
     return Color(
@@ -148,57 +39,90 @@ local function getBulbColor(index, count, mode, time)
     ), intensity
 end
 
+function ENT:GetGarlandNodes()
+    if self.NodeCache and CurTime() < (self.NextNodeScan or 0) then
+        return self.NodeCache
+    end
+
+    local nodes = {}
+    for _, node in ipairs(ents.FindByClass("sent_festive_garland_node")) do
+        if IsValid(node) and node:GetGarland() == self then
+            nodes[#nodes + 1] = node
+        end
+    end
+
+    table.sort(nodes, function(first, second)
+        return first:GetNodeIndex() < second:GetNodeIndex()
+    end)
+
+    self.NodeCache = nodes
+    self.NextNodeScan = CurTime() + 0.2
+    return nodes
+end
+
 function ENT:Draw()
-    self:UpdateRope()
-    if not self.Points then return end
+    local nodes = self:GetGarlandNodes()
+    if #nodes < 2 then return end
 
     render.SetMaterial(wireMaterial)
-    for i = 1, nodeCount do
-        render.DrawBeam(self.Points[i], self.Points[i + 1], 2.7, 0, 1, Color(35, 29, 24, 255))
+
+    for index = 1, #nodes - 1 do
+        local first = nodes[index]
+        local second = nodes[index + 1]
+
+        if IsValid(first) and IsValid(second) then
+            render.DrawBeam(first:GetPos(), second:GetPos(), 3.4, 0, 1, Color(24, 22, 20, 255))
+        end
+    end
+
+    local bulbPositions = {}
+
+    for index = 1, #nodes do
+        local node = nodes[index]
+        if IsValid(node) then
+            bulbPositions[#bulbPositions + 1] = node:GetPos() + Vector(0, 0, 2)
+
+            local nextNode = nodes[index + 1]
+            if IsValid(nextNode) then
+                bulbPositions[#bulbPositions + 1] = LerpVector(0.5, node:GetPos(), nextNode:GetPos()) + Vector(0, 0, 2)
+            end
+        end
     end
 
     local mode = math.Clamp(self:GetMode(), 1, 4)
     local time = CurTime()
-    local length = self.CurrentRopeLength or self:GetNWFloat("RestLength", 300)
-    local bulbCount = math.Clamp(math.floor(length / 42), 8, 36)
-    local bulbPositions = {}
+    local bulbCount = #bulbPositions
+    local colors = {}
 
     render.SetMaterial(glowMaterial)
 
-    for i = 1, bulbCount do
-        local fraction = (i - 1) / math.max(1, bulbCount - 1)
-        local position = self:GetRopePoint(fraction)
-        local color, intensity = getBulbColor(i, bulbCount, mode, time)
-        bulbPositions[i] = {position, color, intensity}
-        render.DrawSprite(position, 19, 19, Color(color.r, color.g, color.b, 90))
-        render.DrawSprite(position, 10, 10, color)
-
+    for index, position in ipairs(bulbPositions) do
+        local color, intensity = getBulbColor(index, bulbCount, mode, time)
+        colors[index] = {color, intensity}
+        render.DrawSprite(position, 17, 17, Color(color.r, color.g, color.b, 115))
+        render.DrawSprite(position, 9, 9, color)
         render.SetMaterial(coreMaterial)
-        render.DrawSprite(position, 4.5, 4.5, Color(255, 255, 245, math.floor(210 * intensity)))
+        render.DrawSprite(position, 4, 4, Color(255, 255, 245, math.floor(230 * intensity)))
         render.SetMaterial(glowMaterial)
     end
 
-    local lightCount = 4
-    for i = 1, lightCount do
-        local bulbIndex = math.Clamp(math.floor((i - 0.5) * bulbCount / lightCount) + 1, 1, bulbCount)
-        local bulb = bulbPositions[bulbIndex]
+    local lightCount = math.min(7, bulbCount)
+    for index = 1, lightCount do
+        local bulbIndex = math.Clamp(math.floor((index - 0.5) * bulbCount / lightCount) + 1, 1, bulbCount)
+        local position = bulbPositions[bulbIndex]
+        local color = colors[bulbIndex][1]
+        local intensity = colors[bulbIndex][2]
+        local light = DynamicLight(self:EntIndex() * 8 + index)
 
-        if bulb then
-            local position = bulb[1]
-            local color = bulb[2]
-            local intensity = bulb[3]
-            local light = DynamicLight(self:EntIndex() * 8 + i)
-
-            if light then
-                light.pos = position
-                light.r = color.r
-                light.g = color.g
-                light.b = color.b
-                light.brightness = 1.15 * intensity
-                light.decay = 520
-                light.size = 175 * math.max(0.3, intensity)
-                light.dietime = CurTime() + 0.12
-            end
+        if light then
+            light.pos = position
+            light.r = color.r
+            light.g = color.g
+            light.b = color.b
+            light.brightness = 1.25 * intensity
+            light.decay = 620
+            light.size = 190 * math.max(0.25, intensity)
+            light.dietime = CurTime() + 0.1
         end
     end
 end
