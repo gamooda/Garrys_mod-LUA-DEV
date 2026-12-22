@@ -10,6 +10,7 @@ function ENT:Initialize()
     self:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
     self:SetRenderMode(RENDERMODE_TRANSALPHA)
     self:SetColor(Color(255, 255, 255, 0))
+    self:SetNoDraw(true)
     self:SetUseType(SIMPLE_USE)
     self:DrawShadow(false)
 

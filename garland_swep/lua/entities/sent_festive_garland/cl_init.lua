@@ -1,7 +1,5 @@
 include("shared.lua")
 
-local socketMaterial = Material("models/debug/debugwhite")
-
 function ENT:Initialize()
     self:DrawShadow(false)
     self:SetNextClientThink(CurTime())
@@ -30,7 +28,7 @@ function ENT:Think()
     end
 
     if minimum then
-        local padding = Vector(48, 48, 48)
+        local padding = Vector(36, 36, 36)
         self:SetRenderBounds(minimum - padding, maximum + padding)
     end
 
@@ -40,15 +38,17 @@ end
 
 local wireMaterial = Material("cable/cable2")
 local glowMaterial = Material("sprites/light_glow02_add")
-local coreMaterial = Material("sprites/light_glow02_add")
+local socketMaterial = Material("models/debug/debugwhite")
 
 local bulbPalette = {
-    Color(255, 35, 45),
-    Color(55, 255, 85),
-    Color(55, 125, 255),
-    Color(255, 220, 45),
-    Color(210, 65, 255)
+    Color(255, 48, 42),
+    Color(255, 190, 72),
+    Color(72, 225, 104),
+    Color(76, 145, 255)
 }
+
+local wireColor = Color(25, 35, 25, 255)
+local socketColor = Color(35, 31, 25, 255)
 
 local function catmullRom(p0, p1, p2, p3, t)
     local t2 = t * t
@@ -56,19 +56,26 @@ local function catmullRom(p0, p1, p2, p3, t)
     return (p1 * 2 + (p2 - p0) * t + (p0 * 2 - p1 * 5 + p2 * 4 - p3) * t2 + (-p0 + p1 * 3 - p2 * 3 + p3) * t3) * 0.5
 end
 
-local function getBulbColor(index, count, mode, time)
+local function mixColor(first, second, fraction)
+    return Color(
+        Lerp(fraction, first.r, second.r),
+        Lerp(fraction, first.g, second.g),
+        Lerp(fraction, first.b, second.b),
+        255
+    )
+end
+
+local function getBulbColor(index, mode, time)
     local base = bulbPalette[(index - 1) % #bulbPalette + 1]
     local intensity = 1
 
     if mode == 2 then
-        base = HSVToColor((time * 48 + index * 19) % 360, 0.95, 1)
+        local nextColor = bulbPalette[index % #bulbPalette + 1]
+        base = mixColor(base, nextColor, (math.sin(time * 0.8) + 1) * 0.5)
     elseif mode == 3 then
-        local runner = math.floor(time * 10) % count + 1
-        local difference = math.abs(index - runner)
-        difference = math.min(difference, count - difference)
-        intensity = difference == 0 and 1 or difference == 1 and 0.62 or 0.14
+        intensity = 0.74 + 0.26 * (0.5 + 0.5 * math.sin(time * 2.4 - index * 0.65))
     elseif mode == 4 then
-        intensity = 0.3 + 0.7 * (0.5 + 0.5 * math.sin(time * 8 + index * 2.1))
+        intensity = 0.76 + 0.24 * (0.5 + 0.5 * math.sin(time * 1.25))
     end
 
     return Color(
@@ -107,31 +114,32 @@ function ENT:Draw()
     render.SetMaterial(wireMaterial)
 
     for index = 1, #nodes - 1 do
-        local previous = nodes[math.max(1, index - 1)]:GetPos()
-        local first = nodes[index]:GetPos()
-        local second = nodes[index + 1]:GetPos()
-        local following = nodes[math.min(#nodes, index + 2)]:GetPos()
-        local lastPosition = first
+        local previousNode = nodes[math.max(1, index - 1)]
+        local firstNode = nodes[index]
+        local secondNode = nodes[index + 1]
+        local followingNode = nodes[math.min(#nodes, index + 2)]
 
-        for sample = 1, 6 do
-            local fraction = sample / 6
-            local position = catmullRom(previous, first, second, following, fraction)
-            render.DrawBeam(lastPosition, position, 1.35, 0, 1, Color(24, 22, 20, 255))
-            lastPosition = position
+        if IsValid(previousNode) and IsValid(firstNode) and IsValid(secondNode) and IsValid(followingNode) then
+            local previous = previousNode:GetPos()
+            local first = firstNode:GetPos()
+            local second = secondNode:GetPos()
+            local following = followingNode:GetPos()
+            local lastPosition = first
+
+            for sample = 1, 6 do
+                local position = catmullRom(previous, first, second, following, sample / 6)
+                render.DrawBeam(lastPosition, position, 1.0, 0, 1, wireColor)
+                lastPosition = position
+            end
         end
     end
 
     local bulbPositions = {}
 
-    for index = 1, #nodes do
+    for index = 1, #nodes, 2 do
         local node = nodes[index]
         if IsValid(node) then
             bulbPositions[#bulbPositions + 1] = node:GetPos() + Vector(0, 0, 2)
-
-            local nextNode = nodes[index + 1]
-            if IsValid(nextNode) then
-                bulbPositions[#bulbPositions + 1] = LerpVector(0.5, node:GetPos(), nextNode:GetPos()) + Vector(0, 0, 2)
-            end
         end
     end
 
@@ -140,22 +148,22 @@ function ENT:Draw()
     local bulbCount = #bulbPositions
     local colors = {}
 
-    render.SetMaterial(glowMaterial)
+    render.SetMaterial(socketMaterial)
 
     for index, position in ipairs(bulbPositions) do
-        local color, intensity = getBulbColor(index, bulbCount, mode, time)
+        local color, intensity = getBulbColor(index, mode, time)
         colors[index] = {color, intensity}
+
+        render.DrawSprite(position - Vector(0, 0, 1), 2.8, 2.8, socketColor)
+        render.SetMaterial(glowMaterial)
+        render.DrawSprite(position, 7.5, 7.5, Color(color.r, color.g, color.b, 105))
+        render.DrawSprite(position, 5.5, 5.5, Color(color.r, color.g, color.b, 235))
+        render.DrawSprite(position, 2.5, 2.5, Color(255, 250, 232, math.floor(210 * intensity)))
         render.SetMaterial(socketMaterial)
-        render.DrawSphere(position - Vector(0, 0, 2), 2, 6, 6, Color(28, 25, 22, 255))
-        render.SetMaterial(glowMaterial)
-        render.DrawSprite(position, 14, 14, Color(color.r, color.g, color.b, 125))
-        render.DrawSprite(position, 7, 7, color)
-        render.SetMaterial(coreMaterial)
-        render.DrawSprite(position, 3, 3, Color(255, 255, 245, math.floor(230 * intensity)))
-        render.SetMaterial(glowMaterial)
     end
 
-    local lightCount = math.min(7, bulbCount)
+    local lightCount = math.min(5, bulbCount)
+
     for index = 1, lightCount do
         local bulbIndex = math.Clamp(math.floor((index - 0.5) * bulbCount / lightCount) + 1, 1, bulbCount)
         local position = bulbPositions[bulbIndex]
@@ -168,9 +176,9 @@ function ENT:Draw()
             light.r = color.r
             light.g = color.g
             light.b = color.b
-            light.brightness = 1.25 * intensity
-            light.decay = 620
-            light.size = 190 * math.max(0.25, intensity)
+            light.brightness = 1.5 * intensity
+            light.decay = 480
+            light.size = 120
             light.dietime = CurTime() + 0.1
         end
     end
