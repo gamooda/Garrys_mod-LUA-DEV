@@ -2,28 +2,38 @@ AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 include("shared.lua")
 
-local maxNodes = 48
-local targetSpacing = 7
-local collisionRadius = 2.8
-local maxWraps = 10
-
 cleanup.Register("festive_garlands")
 
-local function makeTraceFilter(owner, controller, startEntity, endEntity)
-    local filter = {owner, controller}
+local pointSpacing = 8
+local maximumPoints = 72
+local maximumWraps = 10
+local collisionRadius = 1.8
+local gravity = Vector(0, 0, -600)
+local simulationInterval = 1 / 30
+local networkInterval = 0.05
+local solverIterations = 7
 
-    if IsValid(startEntity) and not startEntity:IsWorld() then
-        filter[#filter + 1] = startEntity
-    end
+local function getEndpointPosition(entity, bone, offset)
+    if not IsValid(entity) then return end
+    if entity:IsWorld() then return offset end
 
-    if IsValid(endEntity) and not endEntity:IsWorld() and endEntity ~= startEntity then
-        filter[#filter + 1] = endEntity
+    local physics = entity:GetPhysicsObjectNum(bone)
+    if not IsValid(physics) then return end
+
+    return physics:LocalToWorld(offset)
+end
+
+local function getTraceFilter(owner, controller)
+    local filter = {controller}
+
+    if IsValid(owner) then
+        filter[#filter + 1] = owner
     end
 
     return filter
 end
 
-local function traceRopeSegment(startPosition, endPosition, filter)
+local function traceCord(startPosition, endPosition, filter)
     return util.TraceHull({
         start = startPosition,
         endpos = endPosition,
@@ -34,46 +44,49 @@ local function traceRopeSegment(startPosition, endPosition, filter)
     })
 end
 
-local function getBendPoint(trace, first, second)
-    if not trace.Hit or trace.HitSky or trace.StartSolid then return end
+local function findBend(startPosition, endPosition, filter)
+    local trace = traceCord(startPosition, endPosition, filter)
 
-    local point = trace.HitPos + trace.HitNormal * (collisionRadius + 1.5)
-    if point:Distance(first) < 14 or point:Distance(second) < 14 then return end
+    if trace.Hit and not trace.StartSolid and not trace.HitSky then
+        local point = trace.HitPos + trace.HitNormal * (collisionRadius + 2.5)
+        if point:Distance(startPosition) > 14 and point:Distance(endPosition) > 14 then
+            return point
+        end
+    end
 
-    return point
+    trace = traceCord(endPosition, startPosition, filter)
+
+    if trace.Hit and not trace.StartSolid and not trace.HitSky then
+        local point = trace.HitPos + trace.HitNormal * (collisionRadius + 2.5)
+        if point:Distance(startPosition) > 14 and point:Distance(endPosition) > 14 then
+            return point
+        end
+    end
 end
 
-local function buildPath(startPosition, endPosition, owner, controller, startEntity, endEntity)
-    local points = {startPosition}
-    local filter = makeTraceFilter(owner, controller, startEntity, endEntity)
+local function buildPath(startPosition, endPosition, filter)
+    local path = {startPosition}
     local current = startPosition
 
-    for index = 1, maxWraps do
-        local trace = traceRopeSegment(current, endPosition, filter)
-        local bend = getBendPoint(trace, current, endPosition)
-
-        if not bend then
-            trace = traceRopeSegment(endPosition, current, filter)
-            bend = getBendPoint(trace, endPosition, current)
-        end
-
+    for index = 1, maximumWraps do
+        local bend = findBend(current, endPosition, filter)
         if not bend then break end
         if bend:DistToSqr(current) < 196 then break end
 
-        points[#points + 1] = bend
+        path[#path + 1] = bend
         current = bend
     end
 
-    points[#points + 1] = endPosition
-    return points
+    path[#path + 1] = endPosition
+    return path
 end
 
-local function measurePath(points)
+local function measurePath(path)
     local lengths = {}
     local total = 0
 
-    for index = 1, #points - 1 do
-        local length = points[index]:Distance(points[index + 1])
+    for index = 1, #path - 1 do
+        local length = path[index]:Distance(path[index + 1])
         lengths[index] = length
         total = total + length
     end
@@ -81,205 +94,254 @@ local function measurePath(points)
     return lengths, total
 end
 
-local function pointOnPath(points, lengths, distance)
+local function pointOnPath(path, lengths, distance)
     local remaining = distance
 
     for index = 1, #lengths do
         local length = lengths[index]
         if remaining <= length then
-            return LerpVector(math.Clamp(remaining / math.max(length, 0.001), 0, 1), points[index], points[index + 1])
+            local fraction = math.Clamp(remaining / math.max(length, 0.001), 0, 1)
+            return LerpVector(fraction, path[index], path[index + 1])
         end
         remaining = remaining - length
     end
 
-    return points[#points]
+    return path[#path]
 end
 
-local function resolveEndpoint(endpoint)
-    if not endpoint or not IsValid(endpoint.entity) then return end
+local function resolvePointCollision(startPosition, endPosition, previousPosition, filter)
+    local trace = traceCord(startPosition, endPosition, filter)
 
-    if endpoint.entity:IsWorld() then
-        return endpoint.worldPosition, endpoint.worldHitPosition
+    if trace.Hit and not trace.StartSolid then
+        local position = trace.HitPos + trace.HitNormal * (collisionRadius + 0.25)
+        local velocity = endPosition - previousPosition
+        local tangent = velocity - trace.HitNormal * velocity:Dot(trace.HitNormal)
+        return position, position - tangent * 0.48
     end
 
-    local physics = endpoint.entity:GetPhysicsObjectNum(endpoint.bone)
-    if not IsValid(physics) then return end
+    if trace.StartSolid then
+        local reverse = traceCord(endPosition, startPosition, filter)
+        if reverse.Hit and not reverse.StartSolid then
+            local position = reverse.HitPos + reverse.HitNormal * (collisionRadius + 0.25)
+            return position, position
+        end
+        return startPosition, startPosition
+    end
 
-    return physics:LocalToWorld(endpoint.localPosition), physics:LocalToWorld(endpoint.localHitPosition)
-end
-
-local function attachEndpoint(target, bone, node, hitPosition)
-    if not IsValid(target) or not IsValid(node) then return false end
-
-    local localPosition = node:WorldToLocal(hitPosition)
-    local joint = constraint.Ballsocket(target, node, bone, 0, localPosition, 0, 0, 1)
-
-    return IsValid(joint)
+    return endPosition, startPosition
 end
 
 function ENT:Initialize()
-    self:SetModel("models/hunter/blocks/cube025x025.mdl")
     self:SetMoveType(MOVETYPE_NONE)
     self:SetSolid(SOLID_NONE)
     self:DrawShadow(false)
-    self.Nodes = {}
+    self.Points = {}
+    self.PreviousPoints = {}
+    self.OldPositions = {}
+    self.LastSimulation = CurTime()
+    self.NextNetworkUpdate = 0
+    self.NextCenterUpdate = 0
 end
 
-function ENT:BuildChain(startEndpoint, endEndpoint, owner)
+function ENT:BuildRope(startEndpoint, endEndpoint, seed, owner)
     if not SERVER or not IsValid(owner) then return false end
+    if not IsValid(startEndpoint.entity) or not IsValid(endEndpoint.entity) then return false end
 
-    local startPosition, startHit = resolveEndpoint(startEndpoint)
-    local endPosition, endHit = resolveEndpoint(endEndpoint)
+    self:SetStartEntity(startEndpoint.entity)
+    self:SetStartBone(startEndpoint.bone)
+    self:SetStartOffset(startEndpoint.offset)
+    self:SetEndEntity(endEndpoint.entity)
+    self:SetEndBone(endEndpoint.bone)
+    self:SetEndOffset(endEndpoint.offset)
+    self:SetPatternSeed(seed)
+    self:SetOwnerPlayer(owner)
 
+    local startPosition = getEndpointPosition(startEndpoint.entity, startEndpoint.bone, startEndpoint.offset)
+    local endPosition = getEndpointPosition(endEndpoint.entity, endEndpoint.bone, endEndpoint.offset)
     if not startPosition or not endPosition then return false end
 
-    local path = buildPath(
-        startPosition,
-        endPosition,
-        owner,
-        self,
-        startEndpoint.entity,
-        endEndpoint.entity
-    )
-
+    local filter = getTraceFilter(owner, self)
+    local path = buildPath(startPosition, endPosition, filter)
     local pathLengths, pathLength = measurePath(path)
+
     if pathLength < 28 then return false end
 
-    local sag = math.min(pathLength * 0.045, 28)
-    local nodeCount = math.Clamp(math.ceil((pathLength + sag * 0.7) / targetSpacing) + 1, 8, maxNodes)
-    local created = {}
-    local previous
+    local slack = math.Clamp(pathLength * 0.12, 30, 110)
+    local ropeLength = pathLength + slack
+    local pointCount = math.Clamp(math.ceil(ropeLength / pointSpacing) + 1, 12, maximumPoints)
+    local segmentLength = ropeLength / (pointCount - 1)
+    local sag = math.min(slack * 0.72, 30)
 
-    for index = 1, nodeCount do
-        local fraction = (index - 1) / (nodeCount - 1)
+    self.Points = {}
+    self.PreviousPoints = {}
+    self.OldPositions = {}
+    self.TraceFilter = filter
+
+    for index = 1, pointCount do
+        local fraction = (index - 1) / (pointCount - 1)
         local pathPosition = pointOnPath(path, pathLengths, fraction * pathLength)
-        local saggedPosition = pathPosition - Vector(0, 0, math.sin(fraction * math.pi) * sag)
-        local position = saggedPosition
-        local positionTrace = traceRopeSegment(pathPosition, saggedPosition, makeTraceFilter(
-            owner,
-            self,
-            startEndpoint.entity,
-            endEndpoint.entity
-        ))
+        local targetPosition = pathPosition - Vector(0, 0, math.sin(fraction * math.pi) * sag)
+        local position = targetPosition
 
-        if positionTrace.Hit then
-            position = positionTrace.HitPos + positionTrace.HitNormal * (collisionRadius + 0.5)
-        end
-
-        local node = ents.Create("sent_festive_garland_node")
-        if not IsValid(node) then
-            for _, item in ipairs(created) do
-                if IsValid(item) then item:Remove() end
-            end
-            return false
-        end
-
-        node:SetPos(position)
-        node:SetGarland(self)
-        node:SetOwnerPlayer(owner)
-        node:SetNodeIndex(index)
-        node:Spawn()
-        node:Activate()
-        self:DeleteOnRemove(node)
-
-        local physics = node:GetPhysicsObject()
-        if not IsValid(physics) then
-            node:Remove()
-            for _, item in ipairs(created) do
-                if IsValid(item) then item:Remove() end
-            end
-            return false
-        end
-
-        physics:SetMass(math.Clamp(8 / nodeCount, 0.16, 0.65))
-        physics:SetDamping(0.35, 0.9)
-        physics:SetMaterial("rubber")
-        physics:EnableGravity(true)
-        physics:Wake()
-
-        if IsValid(previous) then
-            local jointPosition = (previous:GetPos() + node:GetPos()) * 0.5
-            local joint = constraint.Ballsocket(
-                previous,
-                node,
-                0,
-                0,
-                node:WorldToLocal(jointPosition),
-                0,
-                0,
-                1
-            )
-
-            if not IsValid(joint) then
-                node:Remove()
-                for _, item in ipairs(created) do
-                    if IsValid(item) then item:Remove() end
-                end
-                return false
+        if index > 1 and index < pointCount then
+            local trace = traceCord(pathPosition, targetPosition, filter)
+            if trace.Hit and not trace.StartSolid then
+                position = trace.HitPos + trace.HitNormal * (collisionRadius + 0.25)
             end
         end
 
-        created[#created + 1] = node
-        previous = node
+        self.Points[index] = position
+        self.PreviousPoints[index] = position
+        self:SetNW2Vector("RopePoint" .. index, position)
     end
 
-    if not attachEndpoint(startEndpoint.entity, startEndpoint.bone, created[1], startHit) then
-        for _, item in ipairs(created) do
-            if IsValid(item) then item:Remove() end
-        end
-        return false
-    end
-
-    if not attachEndpoint(endEndpoint.entity, endEndpoint.bone, created[#created], endHit) then
-        for _, item in ipairs(created) do
-            if IsValid(item) then item:Remove() end
-        end
-        return false
-    end
-
-    self.Nodes = created
+    self:SetPointCount(pointCount)
+    self:SetSegmentLength(segmentLength)
+    self:SetPos((startPosition + endPosition) * 0.5)
+    self.LastSimulation = CurTime()
+    self.NextNetworkUpdate = CurTime() + networkInterval
     return true
 end
 
-function ENT:Think()
-    local minimum
-    local maximum
-    local validCount = 0
+function ENT:GetAnchorPositions()
+    local startPosition = getEndpointPosition(
+        self:GetStartEntity(),
+        self:GetStartBone(),
+        self:GetStartOffset()
+    )
 
-    for _, node in ipairs(self.Nodes or {}) do
-        if IsValid(node) then
-            local position = node:GetPos()
+    local endPosition = getEndpointPosition(
+        self:GetEndEntity(),
+        self:GetEndBone(),
+        self:GetEndOffset()
+    )
 
-            if not minimum then
-                minimum = Vector(position.x, position.y, position.z)
-                maximum = Vector(position.x, position.y, position.z)
-            else
-                minimum.x = math.min(minimum.x, position.x)
-                minimum.y = math.min(minimum.y, position.y)
-                minimum.z = math.min(minimum.z, position.z)
-                maximum.x = math.max(maximum.x, position.x)
-                maximum.y = math.max(maximum.y, position.y)
-                maximum.z = math.max(maximum.z, position.z)
+    return startPosition, endPosition
+end
+
+function ENT:SimulateStep(deltaTime, startPosition, endPosition)
+    local points = self.Points
+    local previous = self.PreviousPoints
+    local oldPositions = self.OldPositions
+    local count = #points
+    local segmentLength = self:GetSegmentLength()
+    local filter = self.TraceFilter
+
+    points[1] = startPosition
+    points[count] = endPosition
+
+    for index = 2, count - 1 do
+        local current = points[index]
+        local velocity = (current - previous[index]) * 0.992
+        oldPositions[index] = current
+        previous[index] = current
+        points[index] = current + velocity + gravity * (deltaTime * deltaTime)
+    end
+
+    for iteration = 1, solverIterations do
+        points[1] = startPosition
+        points[count] = endPosition
+
+        for index = 1, count - 1 do
+            local first = points[index]
+            local second = points[index + 1]
+            local difference = second - first
+            local length = difference:Length()
+
+            if length > 0.001 then
+                local correction = difference * ((length - segmentLength) / length)
+
+                if index == 1 then
+                    points[index + 1] = second - correction
+                elseif index == count - 1 then
+                    points[index] = first + correction
+                else
+                    points[index] = first + correction * 0.5
+                    points[index + 1] = second - correction * 0.5
+                end
             end
-
-            validCount = validCount + 1
         end
     end
 
-    if validCount < 2 then
+    points[1] = startPosition
+    points[count] = endPosition
+
+    for index = 2, count - 1 do
+        local oldPosition = oldPositions[index]
+        local resolved, newPrevious = resolvePointCollision(
+            oldPosition,
+            points[index],
+            oldPosition,
+            filter
+        )
+
+        points[index] = resolved
+        previous[index] = newPrevious
+    end
+
+    points[1] = startPosition
+    points[count] = endPosition
+    previous[1] = startPosition
+    previous[count] = endPosition
+end
+
+function ENT:NetworkPoints()
+    for index, position in ipairs(self.Points) do
+        self:SetNW2Vector("RopePoint" .. index, position)
+    end
+end
+
+function ENT:Think()
+    local startPosition, endPosition = self:GetAnchorPositions()
+
+    if not startPosition or not endPosition then
         self:Remove()
         return
     end
 
-    self:SetPos((minimum + maximum) * 0.5)
-    self:NextThink(CurTime() + 0.15)
+    local now = CurTime()
+    local elapsed = math.Clamp(now - (self.LastSimulation or now), 0, 0.06)
+    self.LastSimulation = now
+
+    local steps = math.Clamp(math.ceil(elapsed / simulationInterval), 1, 4)
+    local stepTime = elapsed / steps
+
+    for index = 1, steps do
+        self:SimulateStep(stepTime, startPosition, endPosition)
+    end
+
+    if now >= self.NextNetworkUpdate then
+        self:NetworkPoints()
+        self.NextNetworkUpdate = now + networkInterval
+    end
+
+    if now >= self.NextCenterUpdate then
+        local minimum = Vector(math.huge, math.huge, math.huge)
+        local maximum = Vector(-math.huge, -math.huge, -math.huge)
+
+        for _, position in ipairs(self.Points) do
+            minimum.x = math.min(minimum.x, position.x)
+            minimum.y = math.min(minimum.y, position.y)
+            minimum.z = math.min(minimum.z, position.z)
+            maximum.x = math.max(maximum.x, position.x)
+            maximum.y = math.max(maximum.y, position.y)
+            maximum.z = math.max(maximum.z, position.z)
+        end
+
+        local center = (minimum + maximum) * 0.5
+        if self:GetPos():DistToSqr(center) > 16 then
+            self:SetPos(center)
+        end
+
+        self.NextCenterUpdate = now + 0.15
+    end
+
+    self:NextThink(now + simulationInterval)
     return true
 end
 
 function ENT:OnRemove()
-    for _, node in ipairs(self.Nodes or {}) do
-        if IsValid(node) then
-            node:Remove()
-        end
-    end
+    self.Points = nil
+    self.PreviousPoints = nil
+    self.OldPositions = nil
 end
