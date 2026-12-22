@@ -1,6 +1,6 @@
 ENT.Type = "anim"
 ENT.Base = "base_anim"
-ENT.PrintName = "Festive Garland Node"
+ENT.PrintName = "Festive Garland Rope Link"
 ENT.Spawnable = false
 ENT.AdminOnly = false
 
