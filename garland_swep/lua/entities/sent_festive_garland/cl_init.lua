@@ -1,7 +1,38 @@
 include("shared.lua")
 
 function ENT:Initialize()
-    self:SetRenderBounds(Vector(-320, -320, -320), Vector(320, 320, 320))
+    self:SetNextClientThink(CurTime())
+end
+
+function ENT:Think()
+    local nodes = self:GetGarlandNodes()
+    local minimum
+    local maximum
+
+    for _, node in ipairs(nodes) do
+        if IsValid(node) then
+            local position = self:WorldToLocal(node:GetPos())
+            if not minimum then
+                minimum = Vector(position.x, position.y, position.z)
+                maximum = Vector(position.x, position.y, position.z)
+            else
+                minimum.x = math.min(minimum.x, position.x)
+                minimum.y = math.min(minimum.y, position.y)
+                minimum.z = math.min(minimum.z, position.z)
+                maximum.x = math.max(maximum.x, position.x)
+                maximum.y = math.max(maximum.y, position.y)
+                maximum.z = math.max(maximum.z, position.z)
+            end
+        end
+    end
+
+    if minimum then
+        local padding = Vector(48, 48, 48)
+        self:SetRenderBounds(minimum - padding, maximum + padding)
+    end
+
+    self:SetNextClientThink(CurTime() + 0.1)
+    return true
 end
 
 local wireMaterial = Material("cable/cable2")

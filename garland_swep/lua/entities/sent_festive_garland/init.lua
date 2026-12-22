@@ -89,6 +89,42 @@ function ENT:BuildChain(startPos, velocity, owner)
     return #created == nodeCount
 end
 
+function ENT:Think()
+    local minimum
+    local maximum
+    local nodeCount = 0
+
+    for _, node in ipairs(ents.FindByClass("sent_festive_garland_node")) do
+        if IsValid(node) and node:GetGarland() == self then
+            local position = node:GetPos()
+            if not minimum then
+                minimum = Vector(position.x, position.y, position.z)
+                maximum = Vector(position.x, position.y, position.z)
+            else
+                minimum.x = math.min(minimum.x, position.x)
+                minimum.y = math.min(minimum.y, position.y)
+                minimum.z = math.min(minimum.z, position.z)
+                maximum.x = math.max(maximum.x, position.x)
+                maximum.y = math.max(maximum.y, position.y)
+                maximum.z = math.max(maximum.z, position.z)
+            end
+            nodeCount = nodeCount + 1
+        end
+    end
+
+    if nodeCount == 0 then
+        self:Remove()
+        return
+    end
+
+    local center = (minimum + maximum) * 0.5
+    self:SetPos(center)
+    local padding = Vector(48, 48, 48)
+    self:SetRenderBounds(minimum - center - padding, maximum - center + padding)
+    self:NextThink(CurTime() + 0.1)
+    return true
+end
+
 function ENT:OnRemove()
     for _, node in ipairs(ents.FindByClass("sent_festive_garland_node")) do
         if IsValid(node) and node:GetGarland() == self then
