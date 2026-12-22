@@ -1,6 +1,9 @@
 include("shared.lua")
 
+local socketMaterial = Material("models/debug/debugwhite")
+
 function ENT:Initialize()
+    self:DrawShadow(false)
     self:SetNextClientThink(CurTime())
 end
 
@@ -46,6 +49,12 @@ local bulbPalette = {
     Color(255, 220, 45),
     Color(210, 65, 255)
 }
+
+local function catmullRom(p0, p1, p2, p3, t)
+    local t2 = t * t
+    local t3 = t2 * t
+    return (p1 * 2 + (p2 - p0) * t + (p0 * 2 - p1 * 5 + p2 * 4 - p3) * t2 + (-p0 + p1 * 3 - p2 * 3 + p3) * t3) * 0.5
+end
 
 local function getBulbColor(index, count, mode, time)
     local base = bulbPalette[(index - 1) % #bulbPalette + 1]
@@ -98,11 +107,17 @@ function ENT:Draw()
     render.SetMaterial(wireMaterial)
 
     for index = 1, #nodes - 1 do
-        local first = nodes[index]
-        local second = nodes[index + 1]
+        local previous = nodes[math.max(1, index - 1)]:GetPos()
+        local first = nodes[index]:GetPos()
+        local second = nodes[index + 1]:GetPos()
+        local following = nodes[math.min(#nodes, index + 2)]:GetPos()
+        local lastPosition = first
 
-        if IsValid(first) and IsValid(second) then
-            render.DrawBeam(first:GetPos(), second:GetPos(), 3.4, 0, 1, Color(24, 22, 20, 255))
+        for sample = 1, 6 do
+            local fraction = sample / 6
+            local position = catmullRom(previous, first, second, following, fraction)
+            render.DrawBeam(lastPosition, position, 1.35, 0, 1, Color(24, 22, 20, 255))
+            lastPosition = position
         end
     end
 
@@ -130,10 +145,13 @@ function ENT:Draw()
     for index, position in ipairs(bulbPositions) do
         local color, intensity = getBulbColor(index, bulbCount, mode, time)
         colors[index] = {color, intensity}
-        render.DrawSprite(position, 17, 17, Color(color.r, color.g, color.b, 115))
-        render.DrawSprite(position, 9, 9, color)
+        render.SetMaterial(socketMaterial)
+        render.DrawSphere(position - Vector(0, 0, 2), 2, 6, 6, Color(28, 25, 22, 255))
+        render.SetMaterial(glowMaterial)
+        render.DrawSprite(position, 14, 14, Color(color.r, color.g, color.b, 125))
+        render.DrawSprite(position, 7, 7, color)
         render.SetMaterial(coreMaterial)
-        render.DrawSprite(position, 4, 4, Color(255, 255, 245, math.floor(230 * intensity)))
+        render.DrawSprite(position, 3, 3, Color(255, 255, 245, math.floor(230 * intensity)))
         render.SetMaterial(glowMaterial)
     end
 

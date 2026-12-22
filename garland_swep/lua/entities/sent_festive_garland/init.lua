@@ -9,8 +9,8 @@ function ENT:Initialize()
     self:SetModel("models/hunter/blocks/cube025x025.mdl")
     self:SetMoveType(MOVETYPE_NONE)
     self:SetSolid(SOLID_NONE)
-    self:SetRenderBounds(Vector(-320, -320, -320), Vector(320, 320, 320))
     self.Nodes = {}
+    self:DrawShadow(false)
 end
 
 function ENT:BuildChain(startPos, velocity, owner)
@@ -119,8 +119,6 @@ function ENT:Think()
 
     local center = (minimum + maximum) * 0.5
     self:SetPos(center)
-    local padding = Vector(48, 48, 48)
-    self:SetRenderBounds(minimum - center - padding, maximum - center + padding)
     self:NextThink(CurTime() + 0.1)
     return true
 end

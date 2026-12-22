@@ -1,6 +1,6 @@
 SWEP.Base = "weapon_base"
 SWEP.PrintName = "Новогодняя гирлянда"
-SWEP.Category = "Other"
+SWEP.Category = "#spawnmenu.category.other"
 SWEP.Spawnable = true
 SWEP.AdminOnly = false
 SWEP.UseHands = false
