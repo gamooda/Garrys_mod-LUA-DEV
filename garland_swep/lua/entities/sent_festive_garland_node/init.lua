@@ -18,7 +18,6 @@ function ENT:Initialize()
         physics:SetMass(0.35)
         physics:SetDamping(4, 8)
         physics:SetMaterial("rubber")
-        physics:SetElasticity(0.05)
         physics:EnableGravity(true)
         physics:Wake()
     end
