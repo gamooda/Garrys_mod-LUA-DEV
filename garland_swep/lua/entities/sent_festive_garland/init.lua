@@ -152,8 +152,19 @@ function ENT:BuildChain(startEndpoint, endEndpoint, owner)
 
     for index = 1, nodeCount do
         local fraction = (index - 1) / (nodeCount - 1)
-        local position = pointOnPath(path, pathLengths, fraction * pathLength)
-        position = position - Vector(0, 0, math.sin(fraction * math.pi) * sag)
+        local pathPosition = pointOnPath(path, pathLengths, fraction * pathLength)
+        local saggedPosition = pathPosition - Vector(0, 0, math.sin(fraction * math.pi) * sag)
+        local position = saggedPosition
+        local positionTrace = traceRopeSegment(pathPosition, saggedPosition, makeTraceFilter(
+            owner,
+            self,
+            startEndpoint.entity,
+            endEndpoint.entity
+        ))
+
+        if positionTrace.Hit then
+            position = positionTrace.HitPos + positionTrace.HitNormal * (collisionRadius + 0.5)
+        end
 
         local node = ents.Create("sent_festive_garland_node")
         if not IsValid(node) then

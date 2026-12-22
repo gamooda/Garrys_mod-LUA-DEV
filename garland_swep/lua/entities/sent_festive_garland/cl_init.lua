@@ -63,24 +63,30 @@ local ropeColor = Color(25, 35, 25, 255)
 
 function ENT:Draw()
     local nodes = self:GetGarlandNodes()
-    if #nodes < 2 then return end
+    local validNodes = {}
+
+    for _, node in ipairs(nodes) do
+        if IsValid(node) then
+            validNodes[#validNodes + 1] = node
+        end
+    end
+
+    if #validNodes < 2 then return end
 
     render.SetMaterial(ropeMaterial)
-    render.StartBeam(#nodes)
+    render.StartBeam(#validNodes)
 
     local textureCoordinate = 0
     local previousPosition
 
-    for index, node in ipairs(nodes) do
-        if IsValid(node) then
-            local position = node:GetPos()
-            if previousPosition then
-                textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 12
-            end
-
-            render.AddBeam(position, 1.2, textureCoordinate, ropeColor)
-            previousPosition = position
+    for _, node in ipairs(validNodes) do
+        local position = node:GetPos()
+        if previousPosition then
+            textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 12
         end
+
+        render.AddBeam(position, 1.2, textureCoordinate, ropeColor)
+        previousPosition = position
     end
 
     render.EndBeam()
