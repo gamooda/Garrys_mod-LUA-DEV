@@ -1,7 +1,6 @@
 include("shared.lua")
 
 local materialCache = {}
-local fallbackMaterial = Material("color")
 local cordWidth = 2.0
 
 local function makeRandom(seed)
@@ -15,12 +14,13 @@ end
 
 local function getCordMaterial(seed)
     seed = math.max(seed or 1, 1)
+    local slot = (seed % 128) + 1
 
-    if materialCache[seed] then
-        return materialCache[seed]
+    if materialCache[slot] then
+        return materialCache[slot]
     end
 
-    local random = makeRandom(seed)
+    local random = makeRandom(slot * 9973)
     local styles = {
         {Color(24, 36, 27), Color(202, 47, 48), Color(215, 174, 91), Color(72, 111, 69)},
         {Color(25, 31, 43), Color(223, 205, 151), Color(177, 48, 51), Color(78, 113, 139)},
@@ -30,17 +30,18 @@ local function getCordMaterial(seed)
         {Color(30, 34, 24), Color(205, 190, 131), Color(115, 139, 78), Color(170, 65, 52)}
     }
 
-    local style = styles[(seed % #styles) + 1]
+    local style = styles[(slot % #styles) + 1]
     local stripeWidth = 5 + random(5)
     local stripeSlant = 12 + random(12)
     local stripeOffset = random(28)
-    local rtName = "FestiveCordRT_" .. seed
-    local materialName = "FestiveCordMaterial_" .. seed
+    local rtName = "FestiveCordRT_" .. slot
+    local materialName = "FestiveCordMaterial_" .. slot
     local texture = GetRenderTarget(rtName, 128, 32, false)
 
     render.PushRenderTarget(texture)
     render.Clear(style[1].r, style[1].g, style[1].b, 255, true, true)
     cam.Start2D()
+    draw.NoTexture()
 
     surface.SetDrawColor(style[4].r, style[4].g, style[4].b, 255)
     surface.DrawRect(0, 0, 128, 2)
@@ -77,7 +78,7 @@ local function getCordMaterial(seed)
         ["$nolod"] = "1"
     })
 
-    materialCache[seed] = material
+    materialCache[slot] = material
     return material
 end
 
