@@ -162,6 +162,9 @@ end
 
 local function getFinalPath(entity)
     local target = entity:GetTargetEntity()
+    if entity:GetTargetIsWorld() then
+        target = game.GetWorld()
+    end
     if not IsValid(target) then return {} end
 
     local startPosition = entity:GetStartPosition()
@@ -295,6 +298,9 @@ function ENT:Think()
         self.BulbPositions = nil
     else
         local target = self:GetTargetEntity()
+        if self:GetTargetIsWorld() then
+            target = game.GetWorld()
+        end
         if IsValid(target) then
             local startPosition = self:GetStartPosition()
             local localEnd = self:GetTargetLocalPosition()

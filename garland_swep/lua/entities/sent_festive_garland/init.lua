@@ -112,13 +112,14 @@ local function getWrapData(entity, hitPosition)
 end
 
 local function getPhysicsLocalPosition(entity, bone, worldPosition)
-    if not IsValid(entity) or entity:IsWorld() then return worldPosition end
+    if not IsValid(entity) then return worldPosition end
 
     local physicsObject = entity:GetPhysicsObjectNum(bone or 0)
     if IsValid(physicsObject) then
         return physicsObject:WorldToLocal(worldPosition)
     end
 
+    if entity:IsWorld() then return worldPosition end
     return entity:WorldToLocal(worldPosition)
 end
 
@@ -304,6 +305,7 @@ function ENT:FinalizeThrow(hitPosition, hitEntity, hitBone)
     local endPosition = wrapped and target:LocalToWorld(wrapPoints[1]) or hitPosition
 
     self:SetTargetEntity(target)
+    self:SetTargetIsWorld(target:IsWorld())
     self:SetTargetBone(targetBone)
     self:SetTargetLocalPosition(target:IsWorld() and endPosition or target:WorldToLocal(endPosition))
     self:SetWrapAxis(wrapAxis or 0)
@@ -346,11 +348,11 @@ function ENT:FinalizeThrow(hitPosition, hitEntity, hitBone)
 end
 
 function ENT:GetTargetWorldPosition()
+    local localPosition = self:GetTargetLocalPosition()
+    if self:GetTargetIsWorld() then return localPosition end
+
     local target = self:GetTargetEntity()
     if not IsValid(target) then return end
-
-    local localPosition = self:GetTargetLocalPosition()
-    if target:IsWorld() then return localPosition end
     return target:LocalToWorld(localPosition)
 end
 
