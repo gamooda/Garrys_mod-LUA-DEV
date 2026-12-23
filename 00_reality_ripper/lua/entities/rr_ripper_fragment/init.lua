@@ -10,7 +10,11 @@ function ENT:Initialize()
     local initialized = false
 
     if istable(self.RRChunkPoints) and #self.RRChunkPoints >= 4 then
-        initialized = self:PhysicsInitConvex(self.RRChunkPoints) == true
+        local ok = pcall(function()
+            self:PhysicsInitConvex(self.RRChunkPoints)
+        end)
+
+        initialized = ok and IsValid(self:GetPhysicsObject())
     end
 
     if not initialized then
@@ -25,7 +29,10 @@ function ENT:Initialize()
     local physics = self:GetPhysicsObject()
 
     if IsValid(physics) then
+        physics:EnableMotion(true)
         physics:SetMass(12)
         physics:Wake()
+    else
+        ErrorNoHalt("[Reality Ripper] Fragment has no VPhysics object.\\n")
     end
 end
