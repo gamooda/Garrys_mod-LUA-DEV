@@ -67,7 +67,7 @@ function SWEP:PrimaryAttack()
         end
     end
 
-    if RR_BSP.BreakAtTrace(owner, trace) then
+    if RR_BSP.BreakAtTrace(owner, trace, startPosition, endPosition) then
         owner:SetAnimation(PLAYER_ATTACK1)
         owner:ViewPunch(Angle(-1.2, 0, 0))
     else
