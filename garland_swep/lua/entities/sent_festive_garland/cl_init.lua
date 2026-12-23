@@ -3,7 +3,8 @@ include("shared.lua")
 local cordMaterial = Material("cable/cable2")
 local glowMaterial = Material("sprites/light_glow02_add")
 local cordWidth = 2.15
-local bulbSpacing = 18
+local wrapSegments = 12
+local bulbSpacing = 24
 local palettes = {
     {
         Color(239, 67, 58),
@@ -37,34 +38,161 @@ local palettes = {
     }
 }
 
-local function catmullRom(p0, p1, p2, p3, fraction)
-    local t2 = fraction * fraction
-    local t3 = t2 * fraction
-    return (p1 * 2 + (p2 - p0) * fraction + (p0 * 2 - p1 * 5 + p2 * 4 - p3) * t2 + (-p0 + p1 * 3 - p2 * 3 + p3) * t3) * 0.5
+local function component(vector, axis)
+    if axis == 1 then return vector.x end
+    if axis == 2 then return vector.y end
+    return vector.z
 end
 
-local function smoothPoints(points, samplesPerSegment)
-    if #points < 2 then return points end
+local function makeLocalPoint(center, axis, axisValue, axisA, valueA, axisB, valueB)
+    local point = Vector(center.x, center.y, center.z)
 
-    local result = {points[1]}
+    if axis == 1 then
+        point.x = axisValue
+    elseif axis == 2 then
+        point.y = axisValue
+    else
+        point.z = axisValue
+    end
+
+    if axisA == 1 then
+        point.x = valueA
+    elseif axisA == 2 then
+        point.y = valueA
+    else
+        point.z = valueA
+    end
+
+    if axisB == 1 then
+        point.x = valueB
+    elseif axisB == 2 then
+        point.y = valueB
+    else
+        point.z = valueB
+    end
+
+    return point
+end
+
+local function getWrapPoints(entity, localHit, largestAxis, axisPosition)
+    if not IsValid(entity) or largestAxis < 1 or largestAxis > 3 then return end
+
+    local minimum = entity:OBBMins()
+    local maximum = entity:OBBMaxs()
+    local size = maximum - minimum
+    local dimensions = {math.abs(size.x), math.abs(size.y), math.abs(size.z)}
+    local otherAxes = {}
+
+    for axis = 1, 3 do
+        if axis ~= largestAxis then
+            otherAxes[#otherAxes + 1] = axis
+        end
+    end
+
+    local axisA = otherAxes[1]
+    local axisB = otherAxes[2]
+    local center = (minimum + maximum) * 0.5
+    local centerA = component(center, axisA)
+    local centerB = component(center, axisB)
+    local offsetA = component(localHit, axisA) - centerA
+    local offsetB = component(localHit, axisB) - centerB
+    local startAngle = math.atan2(offsetB, offsetA)
+    local radiusA = dimensions[axisA] * 0.5 + 3.5
+    local radiusB = dimensions[axisB] * 0.5 + 3.5
+    local points = {}
+
+    for index = 0, wrapSegments - 1 do
+        local angle = startAngle + math.pi * 2 * index / wrapSegments
+        local localPoint = makeLocalPoint(
+            center,
+            largestAxis,
+            axisPosition,
+            axisA,
+            centerA + math.cos(angle) * radiusA,
+            axisB,
+            centerB + math.sin(angle) * radiusB
+        )
+        points[#points + 1] = entity:LocalToWorld(localPoint)
+    end
+
+    return points
+end
+
+local function buildBulbPositions(points)
+    local result = {}
+    if #points < 2 then return result end
+
+    local distanceToNext = 10
 
     for index = 1, #points - 1 do
-        local p0 = points[math.max(1, index - 1)]
-        local p1 = points[index]
-        local p2 = points[index + 1]
-        local p3 = points[math.min(#points, index + 2)]
+        local first = points[index]
+        local second = points[index + 1]
+        local difference = second - first
+        local segmentLength = difference:Length()
 
-        for sample = 1, samplesPerSegment do
-            result[#result + 1] = catmullRom(p0, p1, p2, p3, sample / samplesPerSegment)
+        if segmentLength > 0.001 then
+            while distanceToNext <= segmentLength do
+                local fraction = distanceToNext / segmentLength
+                result[#result + 1] = first + difference * fraction
+                distanceToNext = distanceToNext + bulbSpacing
+            end
+
+            distanceToNext = distanceToNext - segmentLength
         end
     end
 
     return result
 end
 
-local function makeFlightCurve(startPosition, endPosition)
+local function makeTetherPath(startPosition, endPosition)
     local distance = startPosition:Distance(endPosition)
-    local count = math.Clamp(math.ceil(distance / 12), 8, 48)
+    local count = math.Clamp(math.ceil(distance / 30), 6, 16)
+    local sag = math.Clamp(distance * 0.055, 3, 34)
+    local points = {}
+
+    for index = 0, count do
+        local fraction = index / count
+        local position = LerpVector(fraction, startPosition, endPosition)
+        position = position - Vector(0, 0, math.sin(fraction * math.pi) * sag)
+        points[#points + 1] = position
+    end
+
+    return points
+end
+
+local function getFinalPath(entity)
+    local target = entity:GetTargetEntity()
+    if not IsValid(target) then return {} end
+
+    local startPosition = entity:GetStartPosition()
+    local localEnd = entity:GetTargetLocalPosition()
+    local endPosition = target:IsWorld() and localEnd or target:LocalToWorld(localEnd)
+    local points = makeTetherPath(startPosition, endPosition)
+
+    if entity:GetWrapped() then
+        local wrapPoints = getWrapPoints(
+            target,
+            entity:GetWrapLocalHit(),
+            entity:GetWrapAxis(),
+            entity:GetWrapAxisPosition()
+        )
+
+        if wrapPoints and #wrapPoints > 1 then
+            for index = 2, #wrapPoints do
+                points[#points + 1] = wrapPoints[index]
+            end
+            points[#points + 1] = wrapPoints[1]
+        end
+    end
+
+    return points
+end
+
+local function makeFlightPath(entity)
+    local startPosition = entity:GetNW2Vector("RopePoint1", entity:GetStartPosition())
+    local endPosition = entity:GetNW2Vector("RopePoint2", startPosition)
+    local distance = startPosition:Distance(endPosition)
+    local count = math.Clamp(math.ceil(distance / 20), 6, 24)
     local sag = math.min(distance * 0.055, 32)
     local points = {}
 
@@ -79,19 +207,16 @@ local function makeFlightCurve(startPosition, endPosition)
     return points
 end
 
-local function drawCord(points)
+local function drawFlightCord(points)
     if #points < 2 then return end
 
-    local smoothed = smoothPoints(points, 3)
-    if #smoothed < 2 then return end
-
     render.SetMaterial(cordMaterial)
-    render.StartBeam(#smoothed)
+    render.StartBeam(#points)
 
     local textureCoordinate = 0
     local previousPosition
 
-    for _, position in ipairs(smoothed) do
+    for _, position in ipairs(points) do
         if previousPosition then
             textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 18
         end
@@ -103,33 +228,11 @@ local function drawCord(points)
     render.EndBeam()
 end
 
-local function samplePath(points, distance)
-    local remaining = distance
-
-    for index = 1, #points - 1 do
-        local first = points[index]
-        local second = points[index + 1]
-        local segmentLength = first:Distance(second)
-
-        if remaining <= segmentLength then
-            return LerpVector(
-                math.Clamp(remaining / math.max(segmentLength, 0.001), 0, 1),
-                first,
-                second
-            )
-        end
-
-        remaining = remaining - segmentLength
-    end
-
-    return points[#points]
-end
-
 local function getBulbIntensity(mode, speed, phase, index)
     local time = CurTime() * speed + phase
 
     if mode == 1 then
-        return 0.18 + (0.82 * (0.5 + 0.5 * math.sin(time * 2.1)))
+        return 0.18 + 0.82 * (0.5 + 0.5 * math.sin(time * 2.1))
     end
 
     if mode == 2 then
@@ -146,29 +249,19 @@ local function getBulbIntensity(mode, speed, phase, index)
     return 0.16 + math.max(0, flicker) * 0.84
 end
 
-local function drawBulbs(points, seed, mode, speed, phase)
-    if #points < 2 then return end
-
-    local totalLength = 0
-    for index = 1, #points - 1 do
-        totalLength = totalLength + points[index]:Distance(points[index + 1])
-    end
-
-    if totalLength < 8 then return end
+local function drawBulbs(positions, seed, mode, speed, phase)
+    if not positions or #positions == 0 then return end
 
     local palette = palettes[(seed % #palettes) + 1]
     render.SetMaterial(glowMaterial)
 
-    local index = 0
-    local distance = 8
-
-    while distance < totalLength do
-        local position = samplePath(points, distance)
-        local color = palette[((seed + index * 3 + math.floor(index / 3)) % #palette) + 1]
+    for index, position in ipairs(positions) do
+        local paletteIndex = ((seed + index * 3 + math.floor(index / 3)) % #palette) + 1
+        local color = palette[paletteIndex]
         local intensity = getBulbIntensity(mode, speed, phase, index)
         local alpha = math.Clamp(48 + intensity * 207, 0, 255)
-        local haloSize = 8 + intensity * 7
-        local bulbSize = 3.1 + intensity * 1.8
+        local haloSize = 7 + intensity * 5
+        local bulbSize = 2.8 + intensity * 1.5
 
         render.DrawSprite(
             position,
@@ -188,83 +281,61 @@ local function drawBulbs(points, seed, mode, speed, phase)
                 alpha
             )
         )
-
-        distance = distance + bulbSpacing
-        index = index + 1
     end
 end
 
 function ENT:Initialize()
     self:DrawShadow(false)
     self:SetNextClientThink(CurTime())
-    self.DisplayPoints = {}
-end
-
-function ENT:GetDisplayPoints()
-    local count = self:GetPointCount()
-    if count < 2 then return {} end
-
-    local points = self.DisplayPoints
-
-    if #points ~= count then
-        points = {}
-        self.DisplayPoints = points
-    end
-
-    local blend = math.Clamp(FrameTime() * 24, 0, 1)
-
-    for index = 1, count do
-        local target = self:GetNW2Vector("RopePoint" .. index, self:GetPos())
-
-        if points[index] then
-            points[index] = LerpVector(blend, points[index], target)
-        else
-            points[index] = target
-        end
-    end
-
-    if self:GetIsFlying() then
-        return makeFlightCurve(points[1], points[2])
-    end
-
-    return points
+    self.BulbPositions = {}
 end
 
 function ENT:Think()
-    local points = self:GetDisplayPoints()
+    if self:GetIsFlying() then
+        self.BulbPositions = nil
+    else
+        local target = self:GetTargetEntity()
+        if IsValid(target) then
+            local startPosition = self:GetStartPosition()
+            local localEnd = self:GetTargetLocalPosition()
+            local endPosition = target:IsWorld() and localEnd or target:LocalToWorld(localEnd)
+            local center = (startPosition + endPosition) * 0.5
 
-    if #points > 1 then
-        local minimum = Vector(math.huge, math.huge, math.huge)
-        local maximum = Vector(-math.huge, -math.huge, -math.huge)
+            if self:GetPos():DistToSqr(center) > 16 then
+                self:SetPos(center)
+            end
 
-        for _, point in ipairs(points) do
-            local localPoint = self:WorldToLocal(point)
-            minimum.x = math.min(minimum.x, localPoint.x)
-            minimum.y = math.min(minimum.y, localPoint.y)
-            minimum.z = math.min(minimum.z, localPoint.z)
-            maximum.x = math.max(maximum.x, localPoint.x)
-            maximum.y = math.max(maximum.y, localPoint.y)
-            maximum.z = math.max(maximum.z, localPoint.z)
+            local radius = math.max(startPosition:Distance(center), endPosition:Distance(center)) + 48
+            if self:GetWrapped() then
+                radius = radius + 120
+            end
+
+            self:SetRenderBounds(
+                Vector(-radius, -radius, -radius),
+                Vector(radius, radius, radius)
+            )
+            self.BulbPositions = buildBulbPositions(getFinalPath(self))
+        else
+            self.BulbPositions = {}
         end
-
-        local padding = Vector(18, 18, 18)
-        self:SetRenderBounds(minimum - padding, maximum + padding)
     end
 
-    self:SetNextClientThink(CurTime() + 0.01)
+    self:SetNextClientThink(CurTime() + 0.1)
     return true
 end
 
 function ENT:DrawTranslucent()
-    local points = self:GetDisplayPoints()
-    if #points < 2 then return end
+    local seed = self:GetPatternSeed()
+    local mode = self:GetAnimationMode()
+    local speed = self:GetAnimationSpeed()
+    local phase = self:GetAnimationPhase()
 
-    drawCord(points)
-    drawBulbs(
-        points,
-        self:GetPatternSeed(),
-        self:GetAnimationMode(),
-        self:GetAnimationSpeed(),
-        self:GetAnimationPhase()
-    )
+    if self:GetIsFlying() then
+        local points = makeFlightPath(self)
+        drawFlightCord(points)
+        drawBulbs(buildBulbPositions(points), seed, mode, speed, phase)
+        return
+    end
+
+    drawBulbs(self.BulbPositions, seed, mode, speed, phase)
 end

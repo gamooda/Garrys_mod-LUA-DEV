@@ -4,17 +4,17 @@ include("shared.lua")
 
 cleanup.Register("festive_garlands")
 
-local pointSpacing = 8
-local maximumPoints = 96
 local maximumFlightDistance = 460
 local maximumFlightTime = 1.05
 local maximumWrapSize = 156
-local wrapSegments = 24
+local wrapSegments = 12
 local collisionRadius = 1.8
 local gravity = Vector(0, 0, -600)
 local simulationInterval = 1 / 30
 local networkInterval = 0.05
-local solverIterations = 7
+local cordWidth = 2.15
+local cordMaterial = "cable/cable2"
+local cordColor = Color(42, 52, 42, 255)
 
 local function component(vector, axis)
     if axis == 1 then return vector.x end
@@ -52,7 +52,7 @@ local function makeLocalPoint(center, axis, axisValue, axisA, valueA, axisB, val
     return point
 end
 
-local function getWrapLoop(entity, hitPosition)
+local function getWrapData(entity, hitPosition)
     if not IsValid(entity) or entity:IsWorld() or entity:IsPlayer() or entity:IsNPC() then return end
 
     local minimum = entity:OBBMins()
@@ -63,7 +63,6 @@ local function getWrapLoop(entity, hitPosition)
 
     if dimensions[2] > dimensions[largestAxis] then largestAxis = 2 end
     if dimensions[3] > dimensions[largestAxis] then largestAxis = 3 end
-
     if dimensions[largestAxis] > maximumWrapSize then return end
 
     local otherAxes = {}
@@ -96,44 +95,116 @@ local function getWrapLoop(entity, hitPosition)
     local radiusB = dimensionB * 0.5 + 3.5
     local points = {}
 
-    for index = 0, wrapSegments do
+    for index = 0, wrapSegments - 1 do
         local angle = startAngle + math.pi * 2 * index / wrapSegments
-        local valueA = centerA + math.cos(angle) * radiusA
-        local valueB = centerB + math.sin(angle) * radiusB
-        local localPoint = makeLocalPoint(
+        points[#points + 1] = makeLocalPoint(
             center,
             largestAxis,
             axisPosition,
             axisA,
-            valueA,
+            centerA + math.cos(angle) * radiusA,
             axisB,
-            valueB
+            centerB + math.sin(angle) * radiusB
         )
-
-        points[#points + 1] = entity:LocalToWorld(localPoint)
     end
 
-    return points
+    return points, largestAxis, axisPosition, localHit
 end
 
-local function makeAnchor(entity, position)
-    if IsValid(entity) and not entity:IsWorld() then
-        return {
-            entity = entity,
-            offset = entity:WorldToLocal(position)
-        }
+local function getPhysicsLocalPosition(entity, bone, worldPosition)
+    if not IsValid(entity) or entity:IsWorld() then return worldPosition end
+
+    local physicsObject = entity:GetPhysicsObjectNum(bone or 0)
+    if IsValid(physicsObject) then
+        return physicsObject:WorldToLocal(worldPosition)
     end
 
-    return {
-        world = true,
-        position = position
+    return entity:WorldToLocal(worldPosition)
+end
+
+local function addRopePart(controller, entity)
+    if not IsValid(entity) then return end
+    controller.RopeParts = controller.RopeParts or {}
+    controller.RopeParts[#controller.RopeParts + 1] = entity
+end
+
+local function createKeyframeRope(controller, entity1, position1, bone1, entity2, position2, bone2, slack, rigid)
+    local keyValues = {
+        Slack = math.floor(slack or 0),
+        Subdiv = rigid and 1 or 2,
+        Type = rigid and 2 or 0,
+        Collide = 0,
+        UseWind = 0,
+        TextureScale = 1,
+        Width = cordWidth
     }
+
+    local rope = constraint.CreateKeyframeRope(
+        (position1 + position2) * 0.5,
+        cordWidth,
+        cordMaterial,
+        controller,
+        entity1,
+        getPhysicsLocalPosition(entity1, bone1, position1),
+        bone1 or 0,
+        entity2,
+        getPhysicsLocalPosition(entity2, bone2, position2),
+        bone2 or 0,
+        keyValues
+    )
+
+    if not IsValid(rope) then return false end
+    addRopePart(controller, rope)
+    return true
 end
 
-local function getAnchorPosition(anchor)
-    if anchor.world then return anchor.position end
-    if not IsValid(anchor.entity) then return end
-    return anchor.entity:LocalToWorld(anchor.offset)
+local function createNativeTether(controller, target, targetBone, endPosition)
+    local world = game.GetWorld()
+    local startPosition = controller.ThrowStart
+    local startLocal = getPhysicsLocalPosition(world, 0, startPosition)
+    local endLocal = getPhysicsLocalPosition(target, targetBone, endPosition)
+    local distance = startPosition:Distance(endPosition)
+    local slack = math.Clamp(distance * 0.075, 6, 36)
+
+    local constraintEntity, ropeEntity = constraint.Rope(
+        world,
+        target,
+        0,
+        targetBone or 0,
+        startLocal,
+        endLocal,
+        distance,
+        slack,
+        0,
+        cordWidth,
+        cordMaterial,
+        false,
+        cordColor
+    )
+
+    if IsValid(constraintEntity) then
+        addRopePart(controller, constraintEntity)
+    end
+
+    if IsValid(ropeEntity) then
+        addRopePart(controller, ropeEntity)
+    end
+
+    if IsValid(constraintEntity) or IsValid(ropeEntity) then
+        return true
+    end
+
+    return createKeyframeRope(
+        controller,
+        world,
+        startPosition,
+        0,
+        target,
+        endPosition,
+        targetBone or 0,
+        slack,
+        false
+    )
 end
 
 local function getTraceFilter(owner, entity)
@@ -159,13 +230,10 @@ function ENT:Initialize()
     self:SetMoveType(MOVETYPE_NONE)
     self:SetSolid(SOLID_NONE)
     self:DrawShadow(false)
-    self.Points = {}
-    self.PreviousPoints = {}
-    self.OldPositions = {}
-    self.SegmentLengths = {}
-    self.Anchors = {}
+    self.RopeParts = {}
     self.LastSimulation = CurTime()
     self.NextNetworkUpdate = 0
+    self.NextPositionUpdate = 0
     self.ProjectilePosition = vector_origin
     self.ProjectileVelocity = vector_origin
     self.ThrowStart = vector_origin
@@ -181,6 +249,7 @@ function ENT:StartThrow(origin, direction, ownerVelocity, owner)
     self:SetAnimationMode(math.random(1, 4))
     self:SetAnimationSpeed(math.Rand(0.72, 1.58))
     self:SetAnimationPhase(math.Rand(0, 8))
+    self:SetStartPosition(origin)
     self:SetWrapped(false)
     self:SetIsFlying(true)
 
@@ -193,7 +262,6 @@ function ENT:StartThrow(origin, direction, ownerVelocity, owner)
     self.LastSimulation = CurTime()
     self.NextNetworkUpdate = 0
     self:SetPos(origin)
-    self:SetPointCount(2)
     self:SetNW2Vector("RopePoint1", origin)
     self:SetNW2Vector("RopePoint2", origin + direction * 8)
     return true
@@ -207,7 +275,7 @@ function ENT:AdvanceProjectile(deltaTime)
     local trace = traceGarland(oldPosition, newPosition, self.TraceFilter)
 
     if trace.Hit then
-        self:FinalizeThrow(trace.HitPos, trace.Entity)
+        self:FinalizeThrow(trace.HitPos, trace.Entity, trace.PhysicsBone or 0)
         return
     end
 
@@ -216,70 +284,59 @@ function ENT:AdvanceProjectile(deltaTime)
     self.FlightTime = self.FlightTime + deltaTime
 end
 
-function ENT:FinalizeThrow(hitPosition, hitEntity)
+function ENT:FinalizeThrow(hitPosition, hitEntity, hitBone)
     if not SERVER or not self:GetIsFlying() then return end
 
     local target = IsValid(hitEntity) and hitEntity or game.GetWorld()
+    local targetBone = math.max(tonumber(hitBone) or 0, 0)
+
     if target:IsPlayer() or target:IsNPC() then
         target = game.GetWorld()
+        targetBone = 0
     end
 
-    local wrapPoints = getWrapLoop(target, hitPosition)
+    if target:IsWorld() then
+        targetBone = 0
+    end
+
+    local wrapPoints, wrapAxis, wrapAxisPosition, wrapLocalHit = getWrapData(target, hitPosition)
     local wrapped = wrapPoints ~= nil
+    local endPosition = wrapped and target:LocalToWorld(wrapPoints[1]) or hitPosition
 
-    if not wrapPoints then
-        wrapPoints = {hitPosition}
-    end
-
-    local firstPosition = wrapPoints[1]
-    local distance = self.ThrowStart:Distance(firstPosition)
-    local sampleCount = math.Clamp(math.ceil(distance / pointSpacing), 5, 58)
-    local points = {}
-    local previous = {}
-    local anchors = {}
-    local segmentLengths = {}
-
-    for index = 0, sampleCount do
-        local fraction = index / sampleCount
-        local sag = math.sin(fraction * math.pi) * math.min(distance * 0.055, 28)
-        local position = LerpVector(fraction, self.ThrowStart, firstPosition) - Vector(0, 0, sag)
-        points[#points + 1] = position
-        previous[#previous + 1] = position
-    end
-
-    local firstAnchorIndex = #points
-    anchors[firstAnchorIndex] = makeAnchor(target, firstPosition)
-
-    for index = 2, #wrapPoints do
-        local position = wrapPoints[index]
-        points[#points + 1] = position
-        previous[#previous + 1] = position
-        anchors[#points] = makeAnchor(target, position)
-    end
-
-    if #points > maximumPoints then return end
-
-    for index = 1, #points - 1 do
-        local length = points[index]:Distance(points[index + 1])
-        if index <= sampleCount then
-            length = length * 1.13
-        end
-        segmentLengths[index] = math.max(length, 0.5)
-    end
-
-    self.Points = points
-    self.PreviousPoints = previous
-    self.OldPositions = {}
-    self.SegmentLengths = segmentLengths
-    self.Anchors = anchors
-    self.TraceFilter = getTraceFilter(self:GetOwnerPlayer(), self)
+    self:SetTargetEntity(target)
+    self:SetTargetBone(targetBone)
+    self:SetTargetLocalPosition(target:IsWorld() and endPosition or target:WorldToLocal(endPosition))
+    self:SetWrapAxis(wrapAxis or 0)
+    self:SetWrapAxisPosition(wrapAxisPosition or 0)
+    self:SetWrapLocalHit(wrapLocalHit or vector_origin)
     self:SetWrapped(wrapped)
     self:SetIsFlying(false)
-    self:SetPointCount(#points)
-    self:SetPos((self.ThrowStart + firstPosition) * 0.5)
-    self.LastSimulation = CurTime()
-    self.NextNetworkUpdate = 0
-    self:NetworkPoints()
+
+    createNativeTether(self, target, targetBone, endPosition)
+
+    if wrapped then
+        for index = 1, #wrapPoints do
+            local nextIndex = index % #wrapPoints + 1
+            local firstPosition = target:LocalToWorld(wrapPoints[index])
+            local secondPosition = target:LocalToWorld(wrapPoints[nextIndex])
+            createKeyframeRope(
+                self,
+                target,
+                firstPosition,
+                targetBone,
+                target,
+                secondPosition,
+                targetBone,
+                0,
+                true
+            )
+        end
+    end
+
+    self:SetNW2Vector("RopePoint1", self.ThrowStart)
+    self:SetNW2Vector("RopePoint2", endPosition)
+    self:SetPos((self.ThrowStart + endPosition) * 0.5)
+    self.NextPositionUpdate = CurTime() + 0.2
 
     if wrapped then
         self:EmitSound("physics/metal/metal_box_impact_soft2.wav", 48, math.random(106, 118))
@@ -288,100 +345,30 @@ function ENT:FinalizeThrow(hitPosition, hitEntity)
     end
 end
 
-function ENT:UpdateAnchors()
-    for index, anchor in pairs(self.Anchors) do
-        local position = getAnchorPosition(anchor)
+function ENT:GetTargetWorldPosition()
+    local target = self:GetTargetEntity()
+    if not IsValid(target) then return end
 
-        if not position then
-            self:Remove()
-            return false
-        end
-
-        self.Points[index] = position
-        self.PreviousPoints[index] = position
-    end
-
-    return true
-end
-
-function ENT:SimulateStep(deltaTime)
-    local points = self.Points
-    local previous = self.PreviousPoints
-    local oldPositions = self.OldPositions
-    local anchors = self.Anchors
-    local count = #points
-
-    if not self:UpdateAnchors() then return end
-
-    for index = 1, count do
-        if not anchors[index] then
-            local current = points[index]
-            local velocity = (current - previous[index]) * 0.992
-            oldPositions[index] = current
-            previous[index] = current
-            points[index] = current + velocity + gravity * (deltaTime * deltaTime)
-        end
-    end
-
-    for iteration = 1, solverIterations do
-        for index = 1, count - 1 do
-            local first = points[index]
-            local second = points[index + 1]
-            local difference = second - first
-            local length = difference:Length()
-            local restLength = self.SegmentLengths[index]
-
-            if length > 0.001 and restLength then
-                local correction = difference * ((length - restLength) / length)
-                local firstAnchored = anchors[index] ~= nil
-                local secondAnchored = anchors[index + 1] ~= nil
-
-                if firstAnchored and not secondAnchored then
-                    points[index + 1] = second - correction
-                elseif secondAnchored and not firstAnchored then
-                    points[index] = first + correction
-                elseif not firstAnchored and not secondAnchored then
-                    points[index] = first + correction * 0.5
-                    points[index + 1] = second - correction * 0.5
-                end
-            end
-        end
-    end
-
-    for index = 1, count do
-        if not anchors[index] then
-            local previousPosition = oldPositions[index] or points[index]
-            local trace = traceGarland(previousPosition, points[index], self.TraceFilter)
-
-            if trace.Hit and not trace.StartSolid then
-                local position = trace.HitPos + trace.HitNormal * (collisionRadius + 0.4)
-                points[index] = position
-                previous[index] = position
-            end
-        end
-    end
-
-    self:UpdateAnchors()
-end
-
-function ENT:NetworkPoints()
-    for index, position in ipairs(self.Points) do
-        self:SetNW2Vector("RopePoint" .. index, position)
-    end
+    local localPosition = self:GetTargetLocalPosition()
+    if target:IsWorld() then return localPosition end
+    return target:LocalToWorld(localPosition)
 end
 
 function ENT:Think()
     local now = CurTime()
-    local elapsed = math.Clamp(now - (self.LastSimulation or now), 0, 0.06)
-    self.LastSimulation = now
 
     if self:GetIsFlying() then
+        local elapsed = math.Clamp(now - (self.LastSimulation or now), 0, 0.06)
+        self.LastSimulation = now
         local steps = math.Clamp(math.ceil(elapsed / simulationInterval), 1, 2)
         local stepTime = elapsed / steps
 
         for index = 1, steps do
             self:AdvanceProjectile(stepTime)
-            if not self:GetIsFlying() then return end
+            if not self:GetIsFlying() then
+                self:NextThink(now + 0.2)
+                return true
+            end
         end
 
         if self.FlightDistance >= maximumFlightDistance or self.FlightTime >= maximumFlightTime then
@@ -393,12 +380,13 @@ function ENT:Think()
             })
 
             if floorTrace.Hit then
-                self:FinalizeThrow(floorTrace.HitPos, floorTrace.Entity)
-                return
+                self:FinalizeThrow(floorTrace.HitPos, floorTrace.Entity, floorTrace.PhysicsBone or 0)
+            else
+                self:FinalizeThrow(self.ProjectilePosition, game.GetWorld(), 0)
             end
 
-            self:FinalizeThrow(self.ProjectilePosition, game.GetWorld())
-            return
+            self:NextThink(now + 0.2)
+            return true
         end
 
         if now >= self.NextNetworkUpdate then
@@ -407,49 +395,35 @@ function ENT:Think()
             self:SetPos(self.ProjectilePosition)
             self.NextNetworkUpdate = now + networkInterval
         end
-    else
-        local steps = math.Clamp(math.ceil(elapsed / simulationInterval), 1, 4)
-        local stepTime = elapsed / steps
 
-        for index = 1, steps do
-            self:SimulateStep(stepTime)
-        end
-
-        if now >= self.NextNetworkUpdate then
-            self:NetworkPoints()
-            self.NextNetworkUpdate = now + networkInterval
-        end
-
-        if now >= (self.NextCenterUpdate or 0) then
-            local minimum = Vector(math.huge, math.huge, math.huge)
-            local maximum = Vector(-math.huge, -math.huge, -math.huge)
-
-            for _, position in ipairs(self.Points) do
-                minimum.x = math.min(minimum.x, position.x)
-                minimum.y = math.min(minimum.y, position.y)
-                minimum.z = math.min(minimum.z, position.z)
-                maximum.x = math.max(maximum.x, position.x)
-                maximum.y = math.max(maximum.y, position.y)
-                maximum.z = math.max(maximum.z, position.z)
-            end
-
-            local center = (minimum + maximum) * 0.5
-            if self:GetPos():DistToSqr(center) > 16 then
-                self:SetPos(center)
-            end
-
-            self.NextCenterUpdate = now + 0.15
-        end
+        self:NextThink(now + simulationInterval)
+        return true
     end
 
-    self:NextThink(now + simulationInterval)
+    local targetPosition = self:GetTargetWorldPosition()
+    if not targetPosition then
+        self:Remove()
+        return
+    end
+
+    if now >= self.NextPositionUpdate then
+        local center = (self:GetStartPosition() + targetPosition) * 0.5
+        if self:GetPos():DistToSqr(center) > 16 then
+            self:SetPos(center)
+        end
+        self.NextPositionUpdate = now + 0.2
+    end
+
+    self:NextThink(now + 0.2)
     return true
 end
 
 function ENT:OnRemove()
-    self.Points = nil
-    self.PreviousPoints = nil
-    self.OldPositions = nil
-    self.SegmentLengths = nil
-    self.Anchors = nil
+    for _, part in ipairs(self.RopeParts or {}) do
+        if IsValid(part) then
+            part:Remove()
+        end
+    end
+
+    self.RopeParts = nil
 end
