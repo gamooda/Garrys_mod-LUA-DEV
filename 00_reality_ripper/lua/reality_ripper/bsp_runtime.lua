@@ -346,6 +346,69 @@ end
 
 local chunkCapMaterial = "models/props_canal/rock_riverbed01a"
 
+local function buildBrushChunkPlanes(brush, hitPosition, hitNormal, size)
+    if not brush or not brush._rrPlanes then return nil end
+
+    local planes = {}
+
+    for _, plane in ipairs(brush._rrPlanes) do
+        planes[#planes + 1] = {
+            normal = Vector(plane.normal),
+            dist = plane.dist,
+            side = plane.side
+        }
+    end
+
+    local axis = math.abs(hitNormal.z) < 0.9 and Vector(0, 0, 1) or Vector(0, 1, 0)
+    local tangent = hitNormal:Cross(axis):GetNormalized()
+    local bitangent = hitNormal:Cross(tangent):GetNormalized()
+    local half = size * 0.5
+    local cutPlanes = {
+        {normal = tangent, dist = tangent:Dot(hitPosition) + half, cut = true},
+        {normal = -tangent, dist = (-tangent):Dot(hitPosition) + half, cut = true},
+        {normal = bitangent, dist = bitangent:Dot(hitPosition) + half, cut = true},
+        {normal = -bitangent, dist = (-bitangent):Dot(hitPosition) + half, cut = true},
+        {normal = hitNormal, dist = hitNormal:Dot(hitPosition) + half * 0.65, cut = true},
+        {normal = -hitNormal, dist = (-hitNormal):Dot(hitPosition) + half * 0.65, cut = true}
+    }
+
+    for _, plane in ipairs(cutPlanes) do
+        planes[#planes + 1] = plane
+    end
+
+    return planes
+end
+
+local function collectBrushChunkPoints(brush, hitPosition, hitNormal, size)
+    local planes = buildBrushChunkPlanes(brush, hitPosition, hitNormal, size)
+    if not planes then return nil end
+
+    local entityOrigin = hitPosition + hitNormal * 2
+    local points = {}
+    local seen = {}
+
+    for _, plane in ipairs(planes) do
+        local polygon = buildSidePolygon(plane, planes)
+
+        for _, position in ipairs(polygon) do
+            local key = string.format("%.2f:%.2f:%.2f", position.x, position.y, position.z)
+
+            if not seen[key] then
+                seen[key] = true
+                points[#points + 1] = position - entityOrigin
+
+                if #points >= 32 then
+                    return points
+                end
+            end
+        end
+    end
+
+    if #points >= 4 then
+        return points
+    end
+end
+
 local function triangleVertex(position, normal, origin, texinfo, texdata, cut, tangent, bitangent)
     local u
     local v
@@ -425,32 +488,8 @@ end
 local function buildBrushFragment(brush, hitPosition, hitNormal, size)
     if not CLIENT or not brush or not brush._rrPlanes then return nil end
 
-    local planes = {}
-
-    for _, plane in ipairs(brush._rrPlanes) do
-        planes[#planes + 1] = {
-            normal = Vector(plane.normal),
-            dist = plane.dist,
-            side = plane.side
-        }
-    end
-
-    local axis = math.abs(hitNormal.z) < 0.9 and Vector(0, 0, 1) or Vector(0, 1, 0)
-    local tangent = hitNormal:Cross(axis):GetNormalized()
-    local bitangent = hitNormal:Cross(tangent):GetNormalized()
-    local half = size * 0.5
-    local cutPlanes = {
-        {normal = tangent, dist = tangent:Dot(hitPosition) + half, cut = true},
-        {normal = -tangent, dist = (-tangent):Dot(hitPosition) + half, cut = true},
-        {normal = bitangent, dist = bitangent:Dot(hitPosition) + half, cut = true},
-        {normal = -bitangent, dist = (-bitangent):Dot(hitPosition) + half, cut = true},
-        {normal = hitNormal, dist = hitNormal:Dot(hitPosition) + half * 0.65, cut = true},
-        {normal = -hitNormal, dist = (-hitNormal):Dot(hitPosition) + half * 0.65, cut = true}
-    }
-
-    for _, plane in ipairs(cutPlanes) do
-        planes[#planes + 1] = plane
-    end
+    local planes = buildBrushChunkPlanes(brush, hitPosition, hitNormal, size)
+    if not planes then return nil end
 
     return buildMeshGroupsFromPlanes(planes, hitPosition)
 end
@@ -761,13 +800,18 @@ if SERVER then
         return false
     end
 
-    local function createPhysicalFragment(owner, position, normal, size)
+    local function createPhysicalFragment(owner, position, normal, size, brush)
         local fragment = ents.Create("rr_ripper_fragment")
         if not IsValid(fragment) then return nil end
 
         fragment:SetPos(position + normal * 2)
         fragment:SetAngles(Angle(0, 0, 0))
         fragment:SetNW2Float("RRSize", size)
+
+        if brush then
+            fragment.RRChunkPoints = collectBrushChunkPoints(brush, position, normal, size)
+        end
+
         fragment:Spawn()
         fragment:Activate()
 
@@ -791,7 +835,7 @@ if SERVER then
         return fragment
     end
 
-    local function breakWorldPiece(owner, isDisplacement, id, position, normal)
+    local function breakWorldPiece(owner, isDisplacement, id, position, normal, brush)
         local size = math.Rand(25, 31)
 
         if isNearBrokenChunk(position, size) then
@@ -799,7 +843,7 @@ if SERVER then
             return false
         end
 
-        local fragment = createPhysicalFragment(owner, position, normal, size)
+        local fragment = createPhysicalFragment(owner, position, normal, size, brush)
         local record = {
             isDisplacement = isDisplacement,
             id = id,
@@ -857,7 +901,7 @@ if SERVER then
             return false
         end
 
-        return breakWorldPiece(owner, false, id, trace.HitPos, trace.HitNormal)
+        return breakWorldPiece(owner, false, id, trace.HitPos, trace.HitNormal, brush)
     end
 
     local function sendRemovedBrushes(ply)
