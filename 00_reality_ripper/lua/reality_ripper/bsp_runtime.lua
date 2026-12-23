@@ -106,29 +106,37 @@ end
 function RR_BSP.FindBrushAtTrace(trace)
     if not RR_BSP.Ready or not trace or not trace.HitWorld then return nil end
 
-    local sample = trace.HitPos - trace.HitNormal * 1.5
-    local leaf = findWorldLeaf(sample)
-    if not leaf or not leaf.brushes then return nil end
-
+    local offsets = {0.05, 0.15, 0.35, 0.75, 1.5, 3}
     local bestId
     local bestBrush
     local bestSide
     local bestScore = -math.huge
 
-    for _, brush in ipairs(leaf.brushes) do
-        local id = brush.id
+    for _, offset in ipairs(offsets) do
+        local sample = trace.HitPos - trace.HitNormal * offset
+        local leaf = findWorldLeaf(sample)
 
-        if id and bit.band(brush.contents or 0, CONTENTS_SOLID) ~= 0 and not RR_BSP.Removed[id] then
-            if pointInsideBrush(brush, sample, 2.5) then
-                for _, plane in ipairs(brush._rrPlanes or {}) do
-                    local distance = math.abs(plane.normal:Dot(trace.HitPos) - plane.dist)
-                    local alignment = plane.normal:Dot(trace.HitNormal)
+        if leaf and leaf.brushes then
+            for _, brush in ipairs(leaf.brushes) do
+                local id = brush.id
 
-                    if distance <= 5 and alignment > bestScore then
-                        bestId = id
-                        bestBrush = brush
-                        bestSide = plane.side
-                        bestScore = alignment
+                if id and bit.band(brush.contents or 0, CONTENTS_SOLID) ~= 0 and not RR_BSP.Removed[id] then
+                    if pointInsideBrush(brush, sample, 0.45) then
+                        for _, plane in ipairs(brush._rrPlanes or {}) do
+                            local distance = math.abs(plane.normal:Dot(trace.HitPos) - plane.dist)
+                            local alignment = plane.normal:Dot(trace.HitNormal)
+
+                            if distance <= 5 and alignment > 0.35 then
+                                local score = alignment * 10 - distance
+
+                                if score > bestScore then
+                                    bestId = id
+                                    bestBrush = brush
+                                    bestSide = plane.side
+                                    bestScore = score
+                                end
+                            end
+                        end
                     end
                 end
             end
