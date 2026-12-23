@@ -1,86 +1,41 @@
 include("shared.lua")
 
-local materialCache = {}
-local cordWidth = 2.0
-
-local function makeRandom(seed)
-    local state = math.max(seed % 2147483647, 1)
-
-    return function(limit)
-        state = (state * 48271) % 2147483647
-        return (state % limit) + 1
-    end
-end
-
-local function getCordMaterial(seed)
-    seed = math.max(seed or 1, 1)
-    local slot = (seed % 128) + 1
-
-    if materialCache[slot] then
-        return materialCache[slot]
-    end
-
-    local random = makeRandom(slot * 9973)
-    local styles = {
-        {Color(24, 36, 27), Color(202, 47, 48), Color(215, 174, 91), Color(72, 111, 69)},
-        {Color(25, 31, 43), Color(223, 205, 151), Color(177, 48, 51), Color(78, 113, 139)},
-        {Color(43, 34, 26), Color(206, 174, 113), Color(83, 119, 73), Color(174, 59, 45)},
-        {Color(27, 34, 35), Color(190, 195, 180), Color(67, 120, 106), Color(191, 90, 55)},
-        {Color(38, 29, 43), Color(193, 157, 208), Color(213, 180, 112), Color(79, 112, 135)},
-        {Color(30, 34, 24), Color(205, 190, 131), Color(115, 139, 78), Color(170, 65, 52)}
+local cordMaterial = Material("cable/cable2")
+local glowMaterial = Material("sprites/light_glow02_add")
+local cordWidth = 2.15
+local bulbSpacing = 18
+local palettes = {
+    {
+        Color(239, 67, 58),
+        Color(86, 204, 104),
+        Color(255, 215, 142),
+        Color(239, 67, 58)
+    },
+    {
+        Color(75, 151, 255),
+        Color(255, 239, 194),
+        Color(75, 151, 255),
+        Color(255, 239, 194)
+    },
+    {
+        Color(255, 177, 67),
+        Color(236, 76, 73),
+        Color(255, 222, 139),
+        Color(236, 76, 73)
+    },
+    {
+        Color(174, 105, 255),
+        Color(83, 219, 190),
+        Color(255, 235, 194),
+        Color(83, 219, 190)
+    },
+    {
+        Color(255, 231, 168),
+        Color(255, 231, 168),
+        Color(92, 201, 120),
+        Color(255, 231, 168)
     }
-
-    local style = styles[(slot % #styles) + 1]
-    local stripeWidth = 5 + random(5)
-    local stripeSlant = 12 + random(12)
-    local stripeOffset = random(28)
-    local rtName = "FestiveCordRT_" .. slot
-    local materialName = "FestiveCordMaterial_" .. slot
-    local texture = GetRenderTarget(rtName, 128, 32, false)
-
-    render.PushRenderTarget(texture)
-    render.Clear(style[1].r, style[1].g, style[1].b, 255, true, true)
-    cam.Start2D()
-    draw.NoTexture()
-
-    surface.SetDrawColor(style[4].r, style[4].g, style[4].b, 255)
-    surface.DrawRect(0, 0, 128, 2)
-    surface.DrawRect(0, 30, 128, 2)
-
-    for index = -2, 7 do
-        local x = index * 32 + stripeOffset
-        local color = index % 2 == 0 and style[2] or style[3]
-
-        surface.SetDrawColor(color.r, color.g, color.b, 255)
-        surface.DrawPoly({
-            {x = x, y = 0},
-            {x = x + stripeWidth, y = 0},
-            {x = x + stripeWidth + stripeSlant, y = 32},
-            {x = x + stripeSlant, y = 32}
-        })
-
-        surface.SetDrawColor(style[4].r, style[4].g, style[4].b, 255)
-        surface.DrawPoly({
-            {x = x + 11, y = 0},
-            {x = x + 13, y = 0},
-            {x = x + 13 + stripeSlant, y = 32},
-            {x = x + 11 + stripeSlant, y = 32}
-        })
-    end
-
-    cam.End2D()
-    render.PopRenderTarget()
-
-    local material = CreateMaterial(materialName, "UnlitGeneric", {
-        ["$basetexture"] = texture:GetName(),
-        ["$vertexcolor"] = "1",
-        ["$vertexalpha"] = "1",
-        ["$nolod"] = "1"
-    })
-
-    materialCache[slot] = material
-    return material
-end
+}
 
 local function catmullRom(p0, p1, p2, p3, fraction)
     local t2 = fraction * fraction
@@ -107,13 +62,30 @@ local function smoothPoints(points, samplesPerSegment)
     return result
 end
 
-local function drawCord(points, material, width)
+local function makeFlightCurve(startPosition, endPosition)
+    local distance = startPosition:Distance(endPosition)
+    local count = math.Clamp(math.ceil(distance / 12), 8, 48)
+    local sag = math.min(distance * 0.055, 32)
+    local points = {}
+
+    for index = 0, count do
+        local fraction = index / count
+        local position = LerpVector(fraction, startPosition, endPosition)
+        position = position - Vector(0, 0, math.sin(fraction * math.pi) * sag)
+        position = position + Vector(0, 0, math.sin(CurTime() * 9 + fraction * 17) * 1.8)
+        points[#points + 1] = position
+    end
+
+    return points
+end
+
+local function drawCord(points)
     if #points < 2 then return end
 
     local smoothed = smoothPoints(points, 3)
     if #smoothed < 2 then return end
 
-    render.SetMaterial(material)
+    render.SetMaterial(cordMaterial)
     render.StartBeam(#smoothed)
 
     local textureCoordinate = 0
@@ -121,14 +93,105 @@ local function drawCord(points, material, width)
 
     for _, position in ipairs(smoothed) do
         if previousPosition then
-            textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 22
+            textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 18
         end
 
-        render.AddBeam(position, width or cordWidth, textureCoordinate, color_white)
+        render.AddBeam(position, cordWidth, textureCoordinate, Color(36, 48, 37, 255))
         previousPosition = position
     end
 
     render.EndBeam()
+end
+
+local function samplePath(points, distance)
+    local remaining = distance
+
+    for index = 1, #points - 1 do
+        local first = points[index]
+        local second = points[index + 1]
+        local segmentLength = first:Distance(second)
+
+        if remaining <= segmentLength then
+            return LerpVector(
+                math.Clamp(remaining / math.max(segmentLength, 0.001), 0, 1),
+                first,
+                second
+            )
+        end
+
+        remaining = remaining - segmentLength
+    end
+
+    return points[#points]
+end
+
+local function getBulbIntensity(mode, speed, phase, index)
+    local time = CurTime() * speed + phase
+
+    if mode == 1 then
+        return 0.18 + (0.82 * (0.5 + 0.5 * math.sin(time * 2.1)))
+    end
+
+    if mode == 2 then
+        local state = math.floor(time * 2.7 + index * 0.5)
+        return state % 2 == 0 and 1 or 0.12
+    end
+
+    if mode == 3 then
+        local wave = math.max(0, math.sin(time * 2.3 - index * 0.58))
+        return 0.12 + wave * wave * 0.88
+    end
+
+    local flicker = math.sin(time * 1.7 + index * 17.31) * math.sin(time * 0.83 + index * 4.71)
+    return 0.16 + math.max(0, flicker) * 0.84
+end
+
+local function drawBulbs(points, seed, mode, speed, phase)
+    if #points < 2 then return end
+
+    local totalLength = 0
+    for index = 1, #points - 1 do
+        totalLength = totalLength + points[index]:Distance(points[index + 1])
+    end
+
+    if totalLength < 8 then return end
+
+    local palette = palettes[(seed % #palettes) + 1]
+    render.SetMaterial(glowMaterial)
+
+    local index = 0
+    local distance = 8
+
+    while distance < totalLength do
+        local position = samplePath(points, distance)
+        local color = palette[((seed + index * 3 + math.floor(index / 3)) % #palette) + 1]
+        local intensity = getBulbIntensity(mode, speed, phase, index)
+        local alpha = math.Clamp(48 + intensity * 207, 0, 255)
+        local haloSize = 8 + intensity * 7
+        local bulbSize = 3.1 + intensity * 1.8
+
+        render.DrawSprite(
+            position,
+            haloSize,
+            haloSize,
+            Color(color.r, color.g, color.b, alpha * 0.72)
+        )
+
+        render.DrawSprite(
+            position,
+            bulbSize,
+            bulbSize * 1.35,
+            Color(
+                math.min(255, color.r + 48),
+                math.min(255, color.g + 48),
+                math.min(255, color.b + 48),
+                alpha
+            )
+        )
+
+        distance = distance + bulbSpacing
+        index = index + 1
+    end
 end
 
 function ENT:Initialize()
@@ -160,6 +223,10 @@ function ENT:GetDisplayPoints()
         end
     end
 
+    if self:GetIsFlying() then
+        return makeFlightCurve(points[1], points[2])
+    end
+
     return points
 end
 
@@ -180,7 +247,7 @@ function ENT:Think()
             maximum.z = math.max(maximum.z, localPoint.z)
         end
 
-        local padding = Vector(12, 12, 12)
+        local padding = Vector(18, 18, 18)
         self:SetRenderBounds(minimum - padding, maximum + padding)
     end
 
@@ -192,152 +259,16 @@ function ENT:Draw()
     local points = self:GetDisplayPoints()
     if #points < 2 then return end
 
-    drawCord(points, getCordMaterial(self:GetPatternSeed()), cordWidth)
+    drawCord(points)
+    drawBulbs(
+        points,
+        self:GetPatternSeed(),
+        self:GetAnimationMode(),
+        self:GetAnimationSpeed(),
+        self:GetAnimationPhase()
+    )
 end
 
 function ENT:DrawTranslucent()
     self:Draw()
 end
-
-local function getWorldAnchor(entity, bone, offset)
-    if not IsValid(entity) then return end
-    if entity:IsWorld() then return offset end
-
-    local physics = entity:GetPhysicsObjectNum(bone)
-    if not IsValid(physics) then return end
-
-    return physics:LocalToWorld(offset)
-end
-
-local function getPreviewEndpoint(trace, owner)
-    if not trace.Hit or trace.HitSky or not IsValid(trace.Entity) or trace.Entity:IsPlayer() then
-        return owner:GetShootPos() + owner:GetAimVector() * 768, nil
-    end
-
-    local normal = trace.HitNormal
-    if normal:LengthSqr() < 0.001 then
-        normal = Vector(0, 0, 1)
-    else
-        normal = normal:GetNormalized()
-    end
-
-    return trace.HitPos + normal * 2.4, trace.Entity
-end
-
-local function getPreviewPath(startPosition, endPosition, owner, weapon, startEntity, endEntity)
-    local path = {startPosition}
-    local filter = {owner, weapon}
-
-    local current = startPosition
-
-    for index = 1, 10 do
-        local trace = util.TraceHull({
-            start = current,
-            endpos = endPosition,
-            mins = Vector(-1.8, -1.8, -1.8),
-            maxs = Vector(1.8, 1.8, 1.8),
-            filter = filter,
-            mask = MASK_SOLID
-        })
-
-        if not trace.Hit or trace.StartSolid or trace.HitSky then break end
-
-        local bend = trace.HitPos + trace.HitNormal * 4.3
-        if bend:Distance(current) < 14 or bend:Distance(endPosition) < 14 then break end
-
-        path[#path + 1] = bend
-        current = bend
-    end
-
-    path[#path + 1] = endPosition
-    return path
-end
-
-local function samplePreviewPath(path, distance)
-    local lengths = {}
-    local totalLength = 0
-
-    for index = 1, #path - 1 do
-        local length = path[index]:Distance(path[index + 1])
-        lengths[index] = length
-        totalLength = totalLength + length
-    end
-
-    local count = math.Clamp(math.ceil(totalLength / 18) + 1, 12, 48)
-    local points = {}
-    local sag = math.min(totalLength * 0.045, 28)
-
-    for index = 1, count do
-        local fraction = (index - 1) / (count - 1)
-        local remaining = fraction * totalLength
-        local point = path[#path]
-
-        for segment = 1, #lengths do
-            if remaining <= lengths[segment] then
-                point = LerpVector(
-                    math.Clamp(remaining / math.max(lengths[segment], 0.001), 0, 1),
-                    path[segment],
-                    path[segment + 1]
-                )
-                break
-            end
-            remaining = remaining - lengths[segment]
-        end
-
-        local sagged = point - Vector(0, 0, math.sin(fraction * math.pi) * sag)
-        local trace = util.TraceHull({
-            start = point,
-            endpos = sagged,
-            mins = Vector(-1.5, -1.5, -1.5),
-            maxs = Vector(1.5, 1.5, 1.5),
-            filter = {LocalPlayer()},
-            mask = MASK_SOLID
-        })
-
-        if trace.Hit and not trace.StartSolid then
-            sagged = trace.HitPos + trace.HitNormal * 1.8
-        end
-
-        points[index] = sagged
-    end
-
-    return points
-end
-
-hook.Add("PostDrawTranslucentRenderables", "FestiveGarlandPlacementPreview", function(depth, skybox)
-    if skybox then return end
-
-    local owner = LocalPlayer()
-    if not IsValid(owner) then return end
-
-    local weapon = owner:GetActiveWeapon()
-    if not IsValid(weapon) or weapon:GetClass() ~= "weapon_festive_garland" then return end
-    if not weapon:GetPendingRopeStart() then return end
-
-    local startEntity = weapon:GetPendingEntity()
-    if not IsValid(startEntity) then return end
-
-    local startPosition = getWorldAnchor(
-        startEntity,
-        weapon:GetPendingBone(),
-        weapon:GetPendingOffset()
-    )
-
-    if not startPosition then return end
-
-    local trace = owner:GetEyeTrace()
-    local endPosition, endEntity = getPreviewEndpoint(trace, owner)
-    if not endPosition or startPosition:Distance(endPosition) < 8 then return end
-
-    local path = getPreviewPath(
-        startPosition,
-        endPosition,
-        owner,
-        weapon,
-        startEntity,
-        endEntity
-    )
-
-    local points = samplePreviewPath(path, startPosition:Distance(endPosition))
-    drawCord(points, getCordMaterial(weapon:GetPendingPatternSeed()), 2.2)
-end)
