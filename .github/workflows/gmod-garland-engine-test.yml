@@ -61,10 +61,20 @@ jobs:
           cd "$RUNNER_TEMP/gmodds"
           file ./srcds_linux
           ldd ./srcds_linux
-          timeout 90s strace -f -tt -o "$RUNNER_TEMP/srcds.strace" ./srcds_run -game garrysmod +maxplayers 2 +map gm_flatgrass +sv_lan 1 +hostname "Garland CI" > "$RUNNER_TEMP/gmod-output.log" 2>&1
+          timeout 150s strace -f -tt -o "$RUNNER_TEMP/srcds.strace" ./srcds_run -game garrysmod -console -norestart -condebug +maxplayers 2 +map gm_flatgrass +gamemode sandbox +sv_lan 1 +hostname "Garland CI" > "$RUNNER_TEMP/gmod-output.log" 2>&1
           server_exit=$?
           set -e
           cat "$RUNNER_TEMP/gmod-output.log"
+          if [ -f "$RUNNER_TEMP/gmodds/garrysmod/console.log" ]; then
+            cp "$RUNNER_TEMP/gmodds/garrysmod/console.log" "$RUNNER_TEMP/gmod-console.log"
+            cat "$RUNNER_TEMP/gmod-console.log"
+          fi
+          if [ -f "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/script-loaded.txt" ]; then
+            cp "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/script-loaded.txt" "$RUNNER_TEMP/garland-script-loaded.txt"
+          fi
+          if [ -f "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/test-started.txt" ]; then
+            cp "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/test-started.txt" "$RUNNER_TEMP/garland-test-started.txt"
+          fi
           if [ -f "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" ]; then
             cp "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" "$RUNNER_TEMP/garland-results.json"
           fi
@@ -94,6 +104,9 @@ jobs:
             garland-engine-test.png
             ${{ runner.temp }}/gmod-output.log
             ${{ runner.temp }}/gmod-debug.log
+            ${{ runner.temp }}/gmod-console.log
+            ${{ runner.temp }}/garland-script-loaded.txt
+            ${{ runner.temp }}/garland-test-started.txt
             ${{ runner.temp }}/srcds.strace
           if-no-files-found: warn
           retention-days: 14

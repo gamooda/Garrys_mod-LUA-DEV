@@ -5,6 +5,10 @@ local report = {
     failed = 0
 }
 
+file.CreateDir("garland_ci")
+file.Write("garland_ci/script-loaded.txt", os.date("!%Y-%m-%dT%H:%M:%SZ"))
+print("[GARLAND_CI] SCRIPT_LOADED")
+
 local function record(name, passed, details)
     report.tests[#report.tests + 1] = {
         name = name,
@@ -70,7 +74,12 @@ local function finishReport()
     end)
 end
 
-timer.Simple(8, function()
+local function executeGarlandTests()
+    if report.started then return end
+    report.started = true
+    file.Write("garland_ci/test-started.txt", os.date("!%Y-%m-%dT%H:%M:%SZ"))
+    print("[GARLAND_CI] TEST_STARTED")
+
     local entityDefinition = scripted_ents.GetStored("sent_festive_garland")
     record("addon_entity_registered", entityDefinition ~= nil, entityDefinition and "sent_festive_garland is registered" or "entity registration missing")
 
@@ -162,4 +171,11 @@ timer.Simple(8, function()
     }
 
     finishReport()
+end
+
+hook.Add("InitPostEntity", "GarlandCIInitPostEntity", function()
+    print("[GARLAND_CI] INIT_POST_ENTITY")
+    timer.Simple(2, executeGarlandTests)
 end)
+
+timer.Simple(25, executeGarlandTests)
