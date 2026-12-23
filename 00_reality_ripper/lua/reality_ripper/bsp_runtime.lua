@@ -75,7 +75,7 @@ local function prepareBrushPlanes(map)
         brush._rrPlanes = {}
 
         for _, side in ipairs(brush.sides or {}) do
-            local plane = side.plane and side.plane.back
+            local plane = side.plane
 
             if plane then
                 brush._rrPlanes[#brush._rrPlanes + 1] = {
