@@ -53,8 +53,18 @@ function SWEP:PrimaryAttack()
     end
 
     if not RR_BSP or not RR_BSP.Ready then
-        owner:ChatPrint("Reality Ripper: BSP карты ещё загружается.")
-        return
+        if RR_BSP and not RR_BSP.Loading and RR_BSP.Load then
+            RR_BSP.Load()
+        end
+
+        if not RR_BSP or not RR_BSP.Ready then
+            local state = RR_BSP and RR_BSP.LastError
+            owner:ChatPrint("Reality Ripper: BSP ещё не готов. Проверь консоль сервера.")
+            if SERVER and state then
+                ErrorNoHalt("[Reality Ripper] Weapon blocked because BSP is not ready: " .. tostring(state) .. "\\n")
+            end
+            return
+        end
     end
 
     if RR_BSP.BreakAtTrace(owner, trace) then
