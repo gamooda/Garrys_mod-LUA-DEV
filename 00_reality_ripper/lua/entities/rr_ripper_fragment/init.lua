@@ -7,8 +7,16 @@ function ENT:Initialize()
 
     local size = math.Clamp(self:GetNW2Float("RRSize", 28), 16, 36)
     local half = size * 0.5
+    local initialized = false
 
-    self:PhysicsInitBox(Vector(-half, -half, -half), Vector(half, half, half))
+    if istable(self.RRChunkPoints) and #self.RRChunkPoints >= 4 then
+        initialized = self:PhysicsInitConvex(self.RRChunkPoints) == true
+    end
+
+    if not initialized then
+        self:PhysicsInitBox(Vector(-half, -half, -half), Vector(half, half, half))
+    end
+
     self:SetMoveType(MOVETYPE_VPHYSICS)
     self:SetSolid(SOLID_VPHYSICS)
     self:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
