@@ -65,7 +65,7 @@ local function prepareBrushPlanes(map)
         brush._rrPlanes = {}
 
         for _, side in ipairs(brush.sides or {}) do
-            local plane = side.plane and side.plane.back
+            local plane = side.plane
 
             if plane then
                 brush._rrPlanes[#brush._rrPlanes + 1] = {
@@ -186,29 +186,46 @@ local function pointInsideBrush(brush, position, tolerance)
 end
 
 function RR_BSP.FindBrushAtTrace(trace)
-    if not RR_BSP.Ready or not trace or not trace.HitWorld then return nil end
+    if not RR_BSP.Ready or not trace or not trace.HitWorld then
+        return nil, nil, nil, "trace did not hit world"
+    end
 
     local offsets = {0.05, 0.15, 0.35, 0.75, 1.5, 3}
     local bestId
     local bestBrush
     local bestSide
     local bestScore = -math.huge
+    local stats = {
+        leaves = 0,
+        leafBrushes = 0,
+        solidBrushes = 0,
+        insideBrushes = 0,
+        alignedSides = 0
+    }
 
     for _, offset in ipairs(offsets) do
         local sample = trace.HitPos - trace.HitNormal * offset
         local leaf = findWorldLeaf(sample)
 
         if leaf and leaf.brushes then
+            stats.leaves = stats.leaves + 1
+            stats.leafBrushes = math.max(stats.leafBrushes, #leaf.brushes)
+
             for _, brush in ipairs(leaf.brushes) do
                 local id = brush.id
 
                 if id and bit.band(brush.contents or 0, CONTENTS_SOLID) ~= 0 and not RR_BSP.Removed[id] then
+                    stats.solidBrushes = stats.solidBrushes + 1
+
                     if pointInsideBrush(brush, sample, 0.45) then
+                        stats.insideBrushes = stats.insideBrushes + 1
+
                         for _, plane in ipairs(brush._rrPlanes or {}) do
                             local distance = math.abs(plane.normal:Dot(trace.HitPos) - plane.dist)
                             local alignment = plane.normal:Dot(trace.HitNormal)
 
                             if distance <= 5 and alignment > 0.35 then
+                                stats.alignedSides = stats.alignedSides + 1
                                 local score = alignment * 10 - distance
 
                                 if score > bestScore then
@@ -225,7 +242,18 @@ function RR_BSP.FindBrushAtTrace(trace)
         end
     end
 
-    return bestId, bestBrush, bestSide
+    if bestId then
+        return bestId, bestBrush, bestSide
+    end
+
+    return nil, nil, nil, string.format(
+        "leaves=%d leafBrushes=%d solid=%d inside=%d aligned=%d",
+        stats.leaves,
+        stats.leafBrushes,
+        stats.solidBrushes,
+        stats.insideBrushes,
+        stats.alignedSides
+    )
 end
 
 local function clipPolygon(points, normal, dist)
@@ -383,8 +411,15 @@ if SERVER then
     function RR_BSP.BreakAtTrace(owner, trace)
         if not RR_BSP.Ready or not IsValid(owner) or not trace or not trace.HitWorld then return false end
 
-        local id, brush, side = RR_BSP.FindBrushAtTrace(trace)
-        if not id or not brush or RR_BSP.Removed[id] then return false end
+        local id, brush, side, reason = RR_BSP.FindBrushAtTrace(trace)
+        if not id or not brush or RR_BSP.Removed[id] then
+            local detail = tostring(reason or "unknown")
+            print("[Reality Ripper] Brush lookup failed at " .. tostring(trace.HitPos) .. ": " .. detail)
+            if IsValid(owner) then
+                owner:ChatPrint("Reality Ripper: BSP-кисть не найдена (" .. detail .. ")")
+            end
+            return false
+        end
 
         RR_BSP.Removed[id] = true
 
