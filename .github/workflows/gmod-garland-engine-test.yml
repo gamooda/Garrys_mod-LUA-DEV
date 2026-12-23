@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   dedicated-server-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     timeout-minutes: 50
     steps:
       - name: Checkout
@@ -25,8 +25,8 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y curl wget ca-certificates tar lib32gcc-s1 lib32stdc++6 lib32z1 libc6-i386 lib32ncurses6 lib32tinfo6 lua5.1 python3-pip
-          python3 -m pip install --break-system-packages pillow
+          sudo apt-get install -y curl wget ca-certificates tar lib32gcc-s1 lib32stdc++6 lib32z1 libc6-i386 lib32ncurses5 lib32tinfo5 lua5.1 python3-pip gdb
+          python3 -m pip install --user pillow
 
       - name: Install SteamCMD
         run: |
@@ -58,12 +58,17 @@ jobs:
       - name: Run real Source dedicated server tests
         run: |
           set +e
-          timeout 210s "$RUNNER_TEMP/gmodds/srcds_run" -game garrysmod -console -norestart -nohltv -insecure +sv_lan 1 +maxplayers 2 +map gm_flatgrass +con_logfile "$RUNNER_TEMP/gmod-console.log" > "$RUNNER_TEMP/gmod-output.log" 2>&1
+          cd "$RUNNER_TEMP/gmodds"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/gmodds/bin:$RUNNER_TEMP/gmodds/garrysmod/bin:$RUNNER_TEMP/gmodds:$LD_LIBRARY_PATH"
+          timeout 120s ./srcds_run -game garrysmod -console -norestart -nohltv -insecure -debug +sv_lan 1 +maxplayers 2 +map gm_flatgrass +condebug > "$RUNNER_TEMP/gmod-output.log" 2>&1
           server_exit=$?
           set -e
           cat "$RUNNER_TEMP/gmod-output.log"
           if [ -f "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" ]; then
             cp "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" "$RUNNER_TEMP/garland-results.json"
+          fi
+          if [ -f "$RUNNER_TEMP/gmodds/garrysmod/debug.log" ]; then
+            cp "$RUNNER_TEMP/gmodds/garrysmod/debug.log" "$RUNNER_TEMP/gmod-debug.log"
           fi
           test -f "$RUNNER_TEMP/garland-results.json"
           grep -F "[GARLAND_CI] RESULT=PASS" "$RUNNER_TEMP/gmod-output.log"
@@ -87,5 +92,6 @@ jobs:
             garland-engine-test.json
             garland-engine-test.png
             ${{ runner.temp }}/gmod-output.log
+            ${{ runner.temp }}/gmod-debug.log
           if-no-files-found: warn
           retention-days: 14
