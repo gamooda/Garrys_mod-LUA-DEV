@@ -69,9 +69,7 @@ local function finishReport()
     print("[GARLAND_CI] SUMMARY passed=" .. report.passed .. " failed=" .. report.failed)
     print("[GARLAND_CI] RESULT=" .. report.result)
 
-    timer.Simple(2, function()
-        game.ConsoleCommand("quit\n")
-    end)
+    game.ConsoleCommand("quit\n")
 end
 
 local function executeGarlandTests()
