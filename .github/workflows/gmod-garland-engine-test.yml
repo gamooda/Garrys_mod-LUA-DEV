@@ -1,0 +1,91 @@
+name: Garry's Mod Garland Engine Test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "garland_swep/**"
+      - "tools/gmod-ci/**"
+      - ".github/workflows/gmod-garland-engine-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dedicated-server-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install runtime dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y curl wget ca-certificates tar lib32gcc-s1 lib32stdc++6 lib32z1 libc6-i386 lib32ncurses6 lib32tinfo6 lua5.1 python3-pip
+          python3 -m pip install --break-system-packages pillow
+
+      - name: Install SteamCMD
+        run: |
+          mkdir -p "$RUNNER_TEMP/steamcmd"
+          cd "$RUNNER_TEMP/steamcmd"
+          wget -q https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz
+          tar -xzf steamcmd_linux.tar.gz
+          chmod +x steamcmd.sh
+          mkdir -p "$HOME/.steam/sdk32"
+          ln -sf "$RUNNER_TEMP/steamcmd/linux32/steamclient.so" "$HOME/.steam/sdk32/steamclient.so"
+
+      - name: Install Garry's Mod dedicated server
+        run: |
+          mkdir -p "$RUNNER_TEMP/gmodds"
+          "$RUNNER_TEMP/steamcmd/steamcmd.sh" +force_install_dir "$RUNNER_TEMP/gmodds" +login anonymous +app_update 4020 +quit
+          test -x "$RUNNER_TEMP/gmodds/srcds_run"
+
+      - name: Check addon Lua syntax
+        run: |
+          find garland_swep/lua -type f -name '*.lua' -print0 | xargs -0 -n1 luac5.1 -p
+
+      - name: Prepare addon and engine test
+        run: |
+          mkdir -p "$RUNNER_TEMP/gmodds/garrysmod/addons"
+          mkdir -p "$RUNNER_TEMP/gmodds/garrysmod/lua/autorun/server"
+          cp -R garland_swep "$RUNNER_TEMP/gmodds/garrysmod/addons/garland_swep"
+          cp tools/gmod-ci/garland_test.lua "$RUNNER_TEMP/gmodds/garrysmod/lua/autorun/server/garland_ci_test.lua"
+
+      - name: Run real Source dedicated server tests
+        run: |
+          set +e
+          timeout 210s "$RUNNER_TEMP/gmodds/srcds_run" -game garrysmod -console -norestart -nohltv -insecure +sv_lan 1 +maxplayers 2 +map gm_flatgrass +con_logfile "$RUNNER_TEMP/gmod-console.log" > "$RUNNER_TEMP/gmod-output.log" 2>&1
+          server_exit=$?
+          set -e
+          cat "$RUNNER_TEMP/gmod-output.log"
+          if [ -f "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" ]; then
+            cp "$RUNNER_TEMP/gmodds/garrysmod/data/garland_ci/results.json" "$RUNNER_TEMP/garland-results.json"
+          fi
+          test -f "$RUNNER_TEMP/garland-results.json"
+          grep -F "[GARLAND_CI] RESULT=PASS" "$RUNNER_TEMP/gmod-output.log"
+          test "$server_exit" -eq 0
+
+      - name: Render diagnostic screenshot
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/garland-results.json" ]; then
+            python3 tools/gmod-ci/render_report.py "$RUNNER_TEMP/garland-results.json" "$RUNNER_TEMP/garland-engine-test.png"
+            cp "$RUNNER_TEMP/garland-results.json" garland-engine-test.json
+            cp "$RUNNER_TEMP/garland-engine-test.png" garland-engine-test.png
+          fi
+
+      - name: Upload engine test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: garland-gmod-engine-test
+          path: |
+            garland-engine-test.json
+            garland-engine-test.png
+            ${{ runner.temp }}/gmod-output.log
+          if-no-files-found: warn
+          retention-days: 14

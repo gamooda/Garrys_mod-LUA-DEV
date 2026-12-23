@@ -1,10 +1,10 @@
 include("shared.lua")
 
-local cordMaterial = Material("cable/rope")
+local cordMaterial = Material("cable/cable2")
 local glowMaterial = Material("sprites/light_glow02_add")
 local cordWidth = 2.15
 local wrapSegments = 12
-local bulbSpacing = 18
+local bulbSpacing = 24
 local palettes = {
     {
         Color(239, 67, 58),
@@ -122,7 +122,7 @@ local function buildBulbPositions(points)
     local result = {}
     if #points < 2 then return result end
 
-    local distanceToNext = bulbSpacing * 0.5
+    local distanceToNext = 10
 
     for index = 1, #points - 1 do
         local first = points[index]
@@ -228,30 +228,25 @@ local function makeFlightPath(entity)
     return points
 end
 
-local function drawCord(points)
-    if not points or #points < 2 then return end
+local function drawFlightCord(points)
+    if #points < 2 then return end
 
     render.SetMaterial(cordMaterial)
     render.StartBeam(#points)
 
     local textureCoordinate = 0
     local previousPosition
-    local cordColor = Color(132, 148, 112, 255)
 
     for _, position in ipairs(points) do
         if previousPosition then
             textureCoordinate = textureCoordinate + previousPosition:Distance(position) / 18
         end
 
-        render.AddBeam(position, cordWidth, textureCoordinate, cordColor)
+        render.AddBeam(position, cordWidth, textureCoordinate, Color(36, 48, 37, 255))
         previousPosition = position
     end
 
     render.EndBeam()
-end
-
-local function drawFlightCord(points)
-    drawCord(points)
 end
 
 local function getBulbIntensity(mode, speed, phase, index)
@@ -285,9 +280,9 @@ local function drawBulbs(positions, seed, mode, speed, phase)
         local paletteIndex = ((seed + index * 3 + math.floor(index / 3)) % #palette) + 1
         local color = palette[paletteIndex]
         local intensity = getBulbIntensity(mode, speed, phase, index)
-        local alpha = math.Clamp(118 + intensity * 137, 0, 255)
-        local haloSize = 10 + intensity * 7
-        local bulbSize = 4 + intensity * 2.2
+        local alpha = math.Clamp(48 + intensity * 207, 0, 255)
+        local haloSize = 7 + intensity * 5
+        local bulbSize = 2.8 + intensity * 1.5
 
         render.DrawSprite(
             position,
@@ -315,16 +310,13 @@ function ENT:Initialize()
     self:SetRenderBounds(Vector(-1024, -1024, -1024), Vector(1024, 1024, 1024))
     self:SetNextClientThink(CurTime())
     self.BulbPositions = {}
-    self.DisplayPoints = {}
 end
 
 function ENT:Think()
     if self:GetIsFlying() then
         self.BulbPositions = nil
-        self.DisplayPoints = nil
     else
         local points = getFinalPath(self)
-        self.DisplayPoints = points
         self.BulbPositions = buildBulbPositions(points)
 
         if #points > 1 then
@@ -359,7 +351,7 @@ function ENT:Think()
         end
     end
 
-    self:SetNextClientThink(CurTime() + 0.05)
+    self:SetNextClientThink(CurTime() + 0.1)
     return true
 end
 
@@ -371,22 +363,14 @@ function ENT:DrawTranslucent()
 
     if self:GetIsFlying() then
         local points = makeFlightPath(self)
-        drawCord(points)
+        drawFlightCord(points)
         drawBulbs(buildBulbPositions(points), seed, mode, speed, phase)
         return
     end
 
-    local points = self.DisplayPoints
-    if not points or #points < 2 then
-        points = getFinalPath(self)
-    end
-
-    drawCord(points)
-
     local positions = self.BulbPositions
     if not positions or #positions == 0 then
-        positions = buildBulbPositions(points)
+        positions = buildBulbPositions(getFinalPath(self))
     end
-
     drawBulbs(positions, seed, mode, speed, phase)
 end

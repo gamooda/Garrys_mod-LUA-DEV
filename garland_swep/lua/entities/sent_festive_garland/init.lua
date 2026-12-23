@@ -123,11 +123,8 @@ local function getPhysicsLocalPosition(entity, bone, worldPosition)
     return entity:WorldToLocal(worldPosition)
 end
 
-local function addRopePart(controller, entity, hideVisual)
+local function addRopePart(controller, entity)
     if not IsValid(entity) then return end
-    if hideVisual then
-        entity:SetNoDraw(true)
-    end
     controller.RopeParts = controller.RopeParts or {}
     controller.RopeParts[#controller.RopeParts + 1] = entity
 end
@@ -158,7 +155,7 @@ local function createKeyframeRope(controller, entity1, position1, bone1, entity2
     )
 
     if not IsValid(rope) then return false end
-    addRopePart(controller, rope, true)
+    addRopePart(controller, rope)
     return true
 end
 
@@ -191,7 +188,7 @@ local function createNativeTether(controller, target, targetBone, endPosition)
     end
 
     if IsValid(ropeEntity) then
-        addRopePart(controller, ropeEntity, true)
+        addRopePart(controller, ropeEntity)
     end
 
     if IsValid(constraintEntity) or IsValid(ropeEntity) then
