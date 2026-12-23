@@ -1,0 +1,33 @@
+name: Reality Ripper Lua Check
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "00_reality_ripper/**"
+      - ".github/workflows/reality-ripper-lua-check.yml"
+  pull_request:
+    paths:
+      - "00_reality_ripper/**"
+      - ".github/workflows/reality-ripper-lua-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lua-syntax:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+
+      - name: Check addon Lua syntax
+        run: |
+          find 00_reality_ripper/lua -type f -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
