@@ -13,6 +13,7 @@ RR_BSP.BrokenChunks = RR_BSP.BrokenChunks or {}
 RR_BSP.Holes = RR_BSP.Holes or {}
 RR_BSP.PendingHoles = RR_BSP.PendingHoles or {}
 RR_BSP.PendingFragments = RR_BSP.PendingFragments or {}
+RR_BSP.FragmentEntities = RR_BSP.FragmentEntities or {}
 RR_BSP.Ready = RR_BSP.Ready or false
 RR_BSP.Loading = RR_BSP.Loading or false
 RR_BSP.MapName = RR_BSP.MapName or nil
@@ -660,7 +661,8 @@ local function buildFragmentForEntity(entity, isDisplacement, id, position, norm
         entity.RRMeshGroups = meshes
         entity.RRMeshOrigin = position
         entity:SetRenderBounds(Vector(-size * 2, -size * 2, -size * 2), Vector(size * 2, size * 2, size * 2))
-        entity:SetNoDraw(false)
+        entity:SetNoDraw(true)
+        RR_BSP.FragmentEntities[entity] = true
         return true
     end
 
@@ -1077,6 +1079,31 @@ else
         end
 
         render.OverrideDepthEnable(false, false)
+    end)
+
+    hook.Add("PostDrawOpaqueRenderables", "RealityRipperDrawFragments", function(depth, sky)
+        if sky then return end
+
+        for entity in pairs(RR_BSP.FragmentEntities) do
+            if not IsValid(entity) then
+                RR_BSP.FragmentEntities[entity] = nil
+            elseif entity.RRMeshGroups then
+                local matrix = Matrix()
+                matrix:SetTranslation(entity:GetPos())
+                matrix:SetAngles(entity:GetAngles())
+
+                cam.PushModelMatrix(matrix)
+
+                for _, group in ipairs(entity.RRMeshGroups) do
+                    if group.mesh and group.material then
+                        render.SetMaterial(group.material)
+                        group.mesh:Draw()
+                    end
+                end
+
+                cam.PopModelMatrix()
+            end
+        end
     end)
 end
 
