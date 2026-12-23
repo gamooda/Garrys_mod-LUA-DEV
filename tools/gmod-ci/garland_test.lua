@@ -175,7 +175,7 @@ end
 
 hook.Add("InitPostEntity", "GarlandCIInitPostEntity", function()
     print("[GARLAND_CI] INIT_POST_ENTITY")
-    timer.Simple(2, executeGarlandTests)
+    executeGarlandTests()
 end)
 
 timer.Simple(25, executeGarlandTests)
