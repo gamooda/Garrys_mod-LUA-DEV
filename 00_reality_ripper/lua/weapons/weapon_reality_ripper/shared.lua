@@ -45,37 +45,38 @@ local function createDebris(owner, target, position, normal)
 
     for i = 1, 10 do
         local fragment = ents.Create("prop_physics")
+
         if IsValid(fragment) then
             fragment:SetModel(DEBRIS_MODEL)
 
-        if material and material ~= "" then
-            fragment:SetMaterial(material)
-        end
-
-        fragment:SetColor(color)
-        fragment:SetSkin(skin)
-        fragment:SetModelScale(math.Rand(0.55, 0.95), 0)
-        fragment:SetPos(position + normal * math.Rand(5, 15) + VectorRand() * math.Rand(3, 18))
-        fragment:SetAngles(AngleRand())
-        fragment:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
-        fragment:Spawn()
-        fragment:Activate()
-
-        local physics = fragment:GetPhysicsObject()
-        if IsValid(physics) then
-            physics:SetMass(math.Rand(3, 8))
-            physics:Wake()
-            physics:ApplyForceCenter(normal * math.Rand(900, 1900) + VectorRand() * math.Rand(500, 1100) + owner:GetVelocity() * 0.35)
-            physics:AddAngleVelocity(VectorRand() * math.Rand(80, 220))
-        end
-
-        owner:AddCleanup("reality_ripper", fragment)
-
-        timer.Simple(math.Rand(9, 13), function()
-            if IsValid(fragment) then
-                fragment:Remove()
+            if material and material ~= "" then
+                fragment:SetMaterial(material)
             end
-        end)
+
+            fragment:SetColor(color)
+            fragment:SetSkin(skin)
+            fragment:SetModelScale(math.Rand(0.55, 0.95), 0)
+            fragment:SetPos(position + normal * math.Rand(5, 15) + VectorRand() * math.Rand(3, 18))
+            fragment:SetAngles(AngleRand())
+            fragment:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
+            fragment:Spawn()
+            fragment:Activate()
+
+            local physics = fragment:GetPhysicsObject()
+            if IsValid(physics) then
+                physics:SetMass(math.Rand(3, 8))
+                physics:Wake()
+                physics:ApplyForceCenter(normal * math.Rand(900, 1900) + VectorRand() * math.Rand(500, 1100) + owner:GetVelocity() * 0.35)
+                physics:AddAngleVelocity(VectorRand() * math.Rand(80, 220))
+            end
+
+            owner:AddCleanup("reality_ripper", fragment)
+
+            timer.Simple(math.Rand(9, 13), function()
+                if IsValid(fragment) then
+                    fragment:Remove()
+                end
+            end)
 
             created = created + 1
         end
