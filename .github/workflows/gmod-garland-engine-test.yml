@@ -41,7 +41,15 @@ jobs:
       - name: Install Garry's Mod dedicated server
         run: |
           mkdir -p "$RUNNER_TEMP/gmodds"
-          "$RUNNER_TEMP/steamcmd/steamcmd.sh" +force_install_dir "$RUNNER_TEMP/gmodds" +login anonymous +app_update 4020 +quit
+          for attempt in 1 2 3; do
+            if "$RUNNER_TEMP/steamcmd/steamcmd.sh" +force_install_dir "$RUNNER_TEMP/gmodds" +login anonymous +app_update 4020 +quit; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 20
+          done
           test -x "$RUNNER_TEMP/gmodds/srcds_run"
 
       - name: Check addon Lua syntax
