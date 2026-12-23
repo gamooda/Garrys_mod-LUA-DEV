@@ -376,7 +376,6 @@ function ENT:Think()
     self.LastSimulation = now
 
     if self:GetIsFlying() then
-        self.FlightTime = self.FlightTime + elapsed
         local steps = math.Clamp(math.ceil(elapsed / simulationInterval), 1, 2)
         local stepTime = elapsed / steps
 
