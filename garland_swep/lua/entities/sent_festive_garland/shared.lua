@@ -1,19 +1,17 @@
 ENT.Type = "anim"
 ENT.Base = "base_anim"
-ENT.PrintName = "Festive Garland Cord"
+ENT.PrintName = "Festive Garland"
 ENT.Spawnable = false
 ENT.AdminOnly = false
 ENT.RenderGroup = RENDERGROUP_BOTH
 
 function ENT:SetupDataTables()
     self:NetworkVar("Entity", 0, "OwnerPlayer")
-    self:NetworkVar("Entity", 1, "StartEntity")
-    self:NetworkVar("Entity", 2, "EndEntity")
-    self:NetworkVar("Vector", 0, "StartOffset")
-    self:NetworkVar("Vector", 1, "EndOffset")
-    self:NetworkVar("Int", 0, "StartBone")
-    self:NetworkVar("Int", 1, "EndBone")
-    self:NetworkVar("Int", 2, "PointCount")
-    self:NetworkVar("Int", 3, "PatternSeed")
-    self:NetworkVar("Float", 0, "SegmentLength")
+    self:NetworkVar("Int", 0, "PointCount")
+    self:NetworkVar("Int", 1, "PatternSeed")
+    self:NetworkVar("Int", 2, "AnimationMode")
+    self:NetworkVar("Bool", 0, "IsFlying")
+    self:NetworkVar("Bool", 1, "Wrapped")
+    self:NetworkVar("Float", 0, "AnimationSpeed")
+    self:NetworkVar("Float", 1, "AnimationPhase")
 end
