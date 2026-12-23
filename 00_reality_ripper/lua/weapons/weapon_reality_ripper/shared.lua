@@ -45,9 +45,8 @@ local function createDebris(owner, target, position, normal)
 
     for i = 1, 10 do
         local fragment = ents.Create("prop_physics")
-        if not IsValid(fragment) then continue end
-
-        fragment:SetModel(DEBRIS_MODEL)
+        if IsValid(fragment) then
+            fragment:SetModel(DEBRIS_MODEL)
 
         if material and material ~= "" then
             fragment:SetMaterial(material)
@@ -78,7 +77,8 @@ local function createDebris(owner, target, position, normal)
             end
         end)
 
-        created = created + 1
+            created = created + 1
+        end
     end
 
     return created
@@ -153,7 +153,7 @@ function SWEP:PrimaryAttack()
     local debrisCount = createDebris(owner, target, trace.HitPos, trace.HitNormal)
     if debrisCount == 0 then return end
 
-    target:EmitSound("physics/concrete/concrete_break2.wav", 82, math.random(92, 108))
+    sound.Play("physics/concrete/concrete_break2.wav", trace.HitPos, 82, math.random(92, 108), 1)
     target:Remove()
 end
 
