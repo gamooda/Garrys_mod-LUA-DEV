@@ -6,8 +6,10 @@ end
 RR_BSP = RR_BSP or {}
 RR_BSP.Removed = RR_BSP.Removed or {}
 RR_BSP.RemovedMeshes = RR_BSP.RemovedMeshes or {}
-RR_BSP.Ready = false
-RR_BSP.Loading = false
+RR_BSP.Ready = RR_BSP.Ready or false
+RR_BSP.Loading = RR_BSP.Loading or false
+RR_BSP.MapName = RR_BSP.MapName or nil
+RR_BSP.LastError = RR_BSP.LastError or nil
 
 local requestedLumps = {
     bsp3.LUMP_PLANES,
@@ -49,30 +51,74 @@ local function prepareBrushPlanes(map)
 end
 
 function RR_BSP.Load()
-    if RR_BSP.Ready or RR_BSP.Loading then return end
-    RR_BSP.Loading = true
+    local mapName = game.GetMap()
 
-    local ok, map = pcall(function()
-        return bsp3.LoadBSP("maps/" .. game.GetMap() .. ".bsp", requestedLumps, "GAME")
+    if RR_BSP.Ready and RR_BSP.MapName == mapName then return true end
+    if RR_BSP.Loading then return false end
+
+    RR_BSP.Loading = true
+    RR_BSP.LastError = nil
+
+    local ok, map = xpcall(function()
+        local parsed = bsp3.LoadBSP("maps/" .. mapName .. ".bsp", requestedLumps, "GAME")
+
+        if not parsed then
+            error("BSP parser returned no data")
+        end
+
+        if not parsed.brushes or #parsed.brushes == 0 then
+            error("BSP contains no linked brushes")
+        end
+
+        if not parsed.models or not parsed.models[1] then
+            error("BSP world model is missing")
+        end
+
+        prepareBrushPlanes(parsed)
+
+        local worldModel = parsed.models[1]
+        if not worldModel.headnode then
+            local headnodeIndex = worldModel.headnodeIndex
+            if headnodeIndex ~= nil then
+                if headnodeIndex >= 0 then
+                    worldModel.headnode = parsed.nodes and parsed.nodes[headnodeIndex + 1] or nil
+                else
+                    worldModel.headnode = parsed.leafs and parsed.leafs[-headnodeIndex] or nil
+                end
+            end
+        end
+
+        if not worldModel.headnode then
+            error("World BSP root node could not be resolved. Raw headnode: " .. tostring(worldModel.headnodeIndex))
+        end
+
+        return parsed
+    end, function(err)
+        return tostring(err) .. "\n" .. debug.traceback()
     end)
 
-    if not ok or not map or not map.brushes or not map.models or not map.models[1] or not map.models[1].headnode then
-        RR_BSP.Loading = false
-        ErrorNoHalt("[Reality Ripper] BSP loading failed: " .. tostring(map) .. "\n")
-        return
+    RR_BSP.Loading = false
+
+    if not ok or not map then
+        RR_BSP.Ready = false
+        RR_BSP.LastError = tostring(map)
+        ErrorNoHalt("[Reality Ripper] BSP initialization failed: " .. RR_BSP.LastError .. "\n")
+        return false
     end
 
-    prepareBrushPlanes(map)
-
     RR_BSP.Map = map
+    RR_BSP.MapName = mapName
     RR_BSP.Ready = true
-    RR_BSP.Loading = false
 
     hook.Run("RealityRipperBSPReady")
 
     if SERVER then
-        print("[Reality Ripper] Loaded worldspawn BSP data: " .. tostring(#map.brushes) .. " brushes.")
+        print("[Reality Ripper] SERVER READY: " .. mapName .. " | " .. tostring(#map.brushes) .. " brushes | root " .. tostring(map.models[1].headnode.id or map.models[1].headnodeIndex))
+    else
+        print("[Reality Ripper] CLIENT READY: " .. mapName .. " | " .. tostring(#map.brushes) .. " brushes")
     end
+
+    return true
 end
 
 local function findWorldLeaf(position)
@@ -419,8 +465,25 @@ else
     end)
 end
 
-hook.Add("InitPostEntity", "RealityRipperLoadWorldBSP", function()
+local function startBSPLoad()
     timer.Simple(1, function()
-        RR_BSP.Load()
+        if not RR_BSP.Ready then
+            RR_BSP.Load()
+        end
     end)
+end
+
+hook.Add("InitPostEntity", "RealityRipperLoadWorldBSP", startBSPLoad)
+
+timer.Simple(2, startBSPLoad)
+
+timer.Create("RealityRipperBSPRetry", 5, 0, function()
+    if RR_BSP.Ready then
+        timer.Remove("RealityRipperBSPRetry")
+        return
+    end
+
+    if not RR_BSP.Loading then
+        RR_BSP.Load()
+    end
 end)
