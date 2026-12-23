@@ -60,7 +60,6 @@ function SWEP:PrimaryAttack()
 
     if not IsValid(garland) then return end
 
-    garland:SetOwnerPlayer(owner)
     garland:Spawn()
     garland:Activate()
 
