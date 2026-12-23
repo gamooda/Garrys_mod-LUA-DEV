@@ -960,7 +960,7 @@ else
 
         render.OverrideDepthEnable(false, false)
     end)
-
+end
 
 local function startBSPLoad()
     timer.Simple(1, function()
