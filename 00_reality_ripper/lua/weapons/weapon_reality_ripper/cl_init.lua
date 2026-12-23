@@ -7,25 +7,13 @@ function SWEP:DrawHUD()
     if not IsValid(owner) then return end
 
     local trace = owner:GetEyeTrace()
-    if not trace.Hit or owner:GetShootPos():Distance(trace.HitPos) > 145 then return end
 
-    local label = "ЦЕЛЬ НЕ ПОДДЕРЖИВАЕТСЯ"
-    local target = trace.Entity
-
-    if trace.HitWorld then
-        label = "ГЕОМЕТРИЯ КАРТЫ"
-    elseif IsValid(target) then
-        local class = target:GetClass()
-
-        if class == "func_breakable" or class == "func_breakable_surf" then
-            label = "РАЗРУШАЕМАЯ СТЕНА"
-        elseif class == "prop_physics" or class == "prop_physics_multiplayer" then
-            label = "ФИЗИЧЕСКИЙ ОБЪЕКТ"
-        end
-    end
+    if not trace.Hit or not trace.HitWorld then return end
+    if owner:GetShootPos():Distance(trace.HitPos) > 160 then return end
 
     local x = ScrW() * 0.5
     local y = ScrH() * 0.5 + 34
 
-    draw.SimpleTextOutlined(label, "DermaDefaultBold", x, y, Color(220, 220, 230), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(8, 8, 12, 220))
+    draw.SimpleTextOutlined("WORLD BSP", "DermaDefaultBold", x, y, Color(205, 155, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(8, 8, 12, 230))
+    draw.SimpleTextOutlined("ЛКМ — ВЫРВАТЬ ФРАГМЕНТ", "DermaDefault", x, y + 16, Color(230, 225, 240), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(8, 8, 12, 230))
 end
