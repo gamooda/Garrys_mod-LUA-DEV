@@ -1,6 +1,9 @@
 if SERVER then
     util.AddNetworkString("rr_ripper_break")
     util.AddNetworkString("rr_ripper_sync")
+    util.AddNetworkString("rr_ripper_status")
+    util.AddNetworkString("rr_ripper_status_request")
+    print("[Reality Ripper] SERVER LOADER START: " .. game.GetMap())
 end
 
 RR_BSP = RR_BSP or {}
@@ -10,6 +13,27 @@ RR_BSP.Ready = RR_BSP.Ready or false
 RR_BSP.Loading = RR_BSP.Loading or false
 RR_BSP.MapName = RR_BSP.MapName or nil
 RR_BSP.LastError = RR_BSP.LastError or nil
+
+local function sendServerStatus(target)
+    if not SERVER then return end
+
+    net.Start("rr_ripper_status")
+    net.WriteBool(RR_BSP.Ready == true)
+    net.WriteString(RR_BSP.MapName or game.GetMap())
+    net.WriteString(string.sub(tostring(RR_BSP.LastError or ""), 1, 12000))
+
+    if IsValid(target) then
+        net.Send(target)
+    else
+        net.Broadcast()
+    end
+end
+
+if SERVER then
+    net.Receive("rr_ripper_status_request", function(_, ply)
+        sendServerStatus(ply)
+    end)
+end
 
 local requestedLumps = {
     bsp3.LUMP_PLANES,
@@ -24,13 +48,17 @@ local requestedLumps = {
     bsp3.LUMP_TEXDATA_STRING_DATA
 }
 
-local voidMaterial = CreateMaterial("reality_ripper_bsp_void", "UnlitGeneric", {
-    ["$basetexture"] = "effects/tvscreen_noise002a",
-    ["$vertexcolor"] = "1",
-    ["$vertexalpha"] = "1",
-    ["$selfillum"] = "1",
-    ["$nocull"] = "1"
-})
+local voidMaterial
+
+if CLIENT then
+    voidMaterial = CreateMaterial("reality_ripper_bsp_void", "UnlitGeneric", {
+        ["$basetexture"] = "effects/tvscreen_noise002a",
+        ["$vertexcolor"] = "1",
+        ["$vertexalpha"] = "1",
+        ["$selfillum"] = "1",
+        ["$nocull"] = "1"
+    })
+end
 
 local function prepareBrushPlanes(map)
     for _, brush in ipairs(map.brushes or {}) do
@@ -103,17 +131,25 @@ function RR_BSP.Load()
         RR_BSP.Ready = false
         RR_BSP.LastError = tostring(map)
         ErrorNoHalt("[Reality Ripper] BSP initialization failed: " .. RR_BSP.LastError .. "\n")
+
+        if SERVER and RR_BSP.ReportedError ~= RR_BSP.LastError then
+            RR_BSP.ReportedError = RR_BSP.LastError
+            sendServerStatus()
+        end
+
         return false
     end
 
     RR_BSP.Map = map
     RR_BSP.MapName = mapName
     RR_BSP.Ready = true
+    RR_BSP.ReportedError = nil
 
     hook.Run("RealityRipperBSPReady")
 
     if SERVER then
         print("[Reality Ripper] SERVER READY: " .. mapName .. " | " .. tostring(#map.brushes) .. " brushes | root " .. tostring(map.models[1].headnode.id or map.models[1].headnodeIndex))
+        sendServerStatus()
     else
         print("[Reality Ripper] CLIENT READY: " .. mapName .. " | " .. tostring(#map.brushes) .. " brushes")
     end
@@ -435,6 +471,24 @@ if SERVER then
         end
     end)
 else
+    net.Receive("rr_ripper_status", function()
+        local ready = net.ReadBool()
+        local mapName = net.ReadString()
+        local err = net.ReadString()
+
+        if ready then
+            RR_BSP.ServerStatusReceived = true
+            RR_BSP.ServerWaitingLogged = nil
+            print("[Reality Ripper] SERVER READY: " .. mapName)
+        elseif err ~= "" then
+            RR_BSP.ServerStatusReceived = true
+            ErrorNoHalt("[Reality Ripper] SERVER ERROR: " .. err .. "\n")
+        elseif not RR_BSP.ServerWaitingLogged then
+            RR_BSP.ServerWaitingLogged = true
+            print("[Reality Ripper] SERVER STATUS: BSP is still loading on server")
+        end
+    end)
+
     net.Receive("rr_ripper_break", function()
         local id = net.ReadUInt(32)
         local position = net.ReadVector()
@@ -450,6 +504,16 @@ else
         end
 
         buildRemovedMeshes()
+    end)
+
+    timer.Create("RealityRipperServerStatusRequest", 3, 10, function()
+        if RR_BSP.ServerStatusReceived then
+            timer.Remove("RealityRipperServerStatusRequest")
+            return
+        end
+
+        net.Start("rr_ripper_status_request")
+        net.SendToServer()
     end)
 
     hook.Add("PostDrawOpaqueRenderables", "RealityRipperDrawRemovedBrushes", function(depth, sky)
