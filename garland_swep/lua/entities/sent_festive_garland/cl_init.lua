@@ -160,16 +160,34 @@ local function makeTetherPath(startPosition, endPosition)
     return points
 end
 
+local function getNetworkStartPosition(entity)
+    local position = entity:GetStartPosition()
+    if position == vector_origin then
+        position = entity:GetNW2Vector("RopePoint1", entity:GetPos())
+    end
+    return position
+end
+
 local function getFinalPath(entity)
+    local startPosition = getNetworkStartPosition(entity)
+    local fallbackEnd = entity:GetNW2Vector("RopePoint2", startPosition)
     local target = entity:GetTargetEntity()
+
     if entity:GetTargetIsWorld() then
         target = game.GetWorld()
     end
-    if not IsValid(target) then return {} end
 
-    local startPosition = entity:GetStartPosition()
+    if not IsValid(target) then
+        return makeTetherPath(startPosition, fallbackEnd)
+    end
+
     local localEnd = entity:GetTargetLocalPosition()
     local endPosition = target:IsWorld() and localEnd or target:LocalToWorld(localEnd)
+
+    if localEnd == vector_origin and fallbackEnd ~= vector_origin then
+        endPosition = fallbackEnd
+    end
+
     local points = makeTetherPath(startPosition, endPosition)
 
     if entity:GetWrapped() then
@@ -192,7 +210,7 @@ local function getFinalPath(entity)
 end
 
 local function makeFlightPath(entity)
-    local startPosition = entity:GetNW2Vector("RopePoint1", entity:GetStartPosition())
+    local startPosition = getNetworkStartPosition(entity)
     local endPosition = entity:GetNW2Vector("RopePoint2", startPosition)
     local distance = startPosition:Distance(endPosition)
     local count = math.Clamp(math.ceil(distance / 20), 6, 24)
@@ -289,6 +307,7 @@ end
 
 function ENT:Initialize()
     self:DrawShadow(false)
+    self:SetRenderBounds(Vector(-1024, -1024, -1024), Vector(1024, 1024, 1024))
     self:SetNextClientThink(CurTime())
     self.BulbPositions = {}
 end
@@ -297,32 +316,38 @@ function ENT:Think()
     if self:GetIsFlying() then
         self.BulbPositions = nil
     else
-        local target = self:GetTargetEntity()
-        if self:GetTargetIsWorld() then
-            target = game.GetWorld()
-        end
-        if IsValid(target) then
-            local startPosition = self:GetStartPosition()
-            local localEnd = self:GetTargetLocalPosition()
-            local endPosition = target:IsWorld() and localEnd or target:LocalToWorld(localEnd)
+        local points = getFinalPath(self)
+        self.BulbPositions = buildBulbPositions(points)
+
+        if #points > 1 then
+            local startPosition = points[1]
+            local endPosition = points[#points]
             local center = (startPosition + endPosition) * 0.5
 
             if self:GetPos():DistToSqr(center) > 16 then
                 self:SetPos(center)
             end
 
-            local radius = math.max(startPosition:Distance(center), endPosition:Distance(center)) + 48
-            if self:GetWrapped() then
-                radius = radius + 120
+            local minimum = Vector(math.huge, math.huge, math.huge)
+            local maximum = Vector(-math.huge, -math.huge, -math.huge)
+
+            for _, point in ipairs(points) do
+                local localPoint = self:WorldToLocal(point)
+                minimum.x = math.min(minimum.x, localPoint.x)
+                minimum.y = math.min(minimum.y, localPoint.y)
+                minimum.z = math.min(minimum.z, localPoint.z)
+                maximum.x = math.max(maximum.x, localPoint.x)
+                maximum.y = math.max(maximum.y, localPoint.y)
+                maximum.z = math.max(maximum.z, localPoint.z)
             end
 
-            self:SetRenderBounds(
-                Vector(-radius, -radius, -radius),
-                Vector(radius, radius, radius)
-            )
-            self.BulbPositions = buildBulbPositions(getFinalPath(self))
+            local padding = Vector(48, 48, 48)
+            self:SetRenderBounds(minimum - padding, maximum + padding)
         else
-            self.BulbPositions = {}
+            self.BulbPositions = buildBulbPositions(makeTetherPath(
+                getNetworkStartPosition(self),
+                self:GetNW2Vector("RopePoint2", getNetworkStartPosition(self))
+            ))
         end
     end
 
@@ -343,5 +368,9 @@ function ENT:DrawTranslucent()
         return
     end
 
-    drawBulbs(self.BulbPositions, seed, mode, speed, phase)
+    local positions = self.BulbPositions
+    if not positions or #positions == 0 then
+        positions = buildBulbPositions(getFinalPath(self))
+    end
+    drawBulbs(positions, seed, mode, speed, phase)
 end

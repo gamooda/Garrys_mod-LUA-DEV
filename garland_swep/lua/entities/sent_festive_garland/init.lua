@@ -413,6 +413,12 @@ function ENT:Think()
         if self:GetPos():DistToSqr(center) > 16 then
             self:SetPos(center)
         end
+        local previousNetworkPosition = self.LastNetworkTargetPosition
+        if not previousNetworkPosition or previousNetworkPosition:DistToSqr(targetPosition) > 1 then
+            self:SetNW2Vector("RopePoint2", targetPosition)
+            self.LastNetworkTargetPosition = targetPosition
+        end
+
         self.NextPositionUpdate = now + 0.2
     end
 
