@@ -1503,7 +1503,12 @@ local function LinkBSPData( data )
 
     for k, model in ipairs( data[LUMP_MODELS] or {} ) do
         model.id = k
-        model.headnode = data[LUMP_NODES] and data[LUMP_NODES][model.headnode+1]
+        model.headnodeIndex = model.headnode
+        if model.headnode >= 0 then
+            model.headnode = data[LUMP_NODES] and data[LUMP_NODES][model.headnode+1]
+        else
+            model.headnode = data[LUMP_LEAFS] and data[LUMP_LEAFS][-model.headnode]
+        end
         model.faces = {}
         for i = model.firstface+1, model.firstface + model.numfaces do
             model.faces[#model.faces+1] = ( facelist and facelist[i] )
