@@ -4,21 +4,27 @@ include("shared.lua")
 
 function ENT:Initialize()
     self:SetModel("models/props_debris/concrete_chunk05g.mdl")
+    self:SetSolid(SOLID_VPHYSICS)
+    self:SetMoveType(MOVETYPE_VPHYSICS)
 
     local size = math.Clamp(self:GetNW2Float("RRSize", 28), 16, 36)
     local half = size * 0.5
     local initialized = false
 
     if istable(self.RRChunkPoints) and #self.RRChunkPoints >= 4 then
-        local ok = pcall(function()
-            self:PhysicsInitConvex(self.RRChunkPoints)
+        local ok, result = pcall(function()
+            return self:PhysicsInitConvex(self.RRChunkPoints)
         end)
 
-        initialized = ok and IsValid(self:GetPhysicsObject())
+        initialized = ok and result == true and IsValid(self:GetPhysicsObject())
     end
 
     if not initialized then
-        self:PhysicsInitBox(Vector(-half, -half, -half), Vector(half, half, half))
+        local ok = pcall(function()
+            self:PhysicsInitBox(Vector(-half, -half, -half), Vector(half, half, half))
+        end)
+
+        initialized = ok and IsValid(self:GetPhysicsObject())
     end
 
     self:SetMoveType(MOVETYPE_VPHYSICS)
