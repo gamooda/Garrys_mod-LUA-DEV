@@ -1,17 +1,13 @@
 if SERVER then
     util.AddNetworkString("rr_ripper_break")
-    util.AddNetworkString("rr_ripper_sync")
     util.AddNetworkString("rr_ripper_status")
     util.AddNetworkString("rr_ripper_status_request")
-    util.AddNetworkString("rr_ripper_chunk")
     print("[Reality Ripper] SERVER LOADER START: " .. game.GetMap())
 end
 
 RR_BSP = RR_BSP or {}
 RR_BSP.Removed = RR_BSP.Removed or {}
 RR_BSP.BrokenChunks = RR_BSP.BrokenChunks or {}
-RR_BSP.Holes = RR_BSP.Holes or {}
-RR_BSP.PendingHoles = RR_BSP.PendingHoles or {}
 RR_BSP.PendingFragments = RR_BSP.PendingFragments or {}
 RR_BSP.FragmentEntities = RR_BSP.FragmentEntities or {}
 RR_BSP.Ready = RR_BSP.Ready or false
@@ -59,18 +55,6 @@ local requestedLumps = {
     bsp3.LUMP_DISP_VERTS
 }
 
-local holeMaterial
-
-if CLIENT then
-    holeMaterial = CreateMaterial("reality_ripper_hole", "UnlitGeneric", {
-        ["$basetexture"] = "models/debug/debugwhite",
-        ["$vertexcolor"] = "1",
-        ["$vertexalpha"] = "1",
-        ["$selfillum"] = "1",
-        ["$nocull"] = "1"
-    })
-end
-
 local function prepareBrushPlanes(map)
     for _, brush in ipairs(map.brushes or {}) do
         brush._rrPlanes = {}
@@ -98,8 +82,6 @@ function RR_BSP.Load()
     if RR_BSP.MapName and RR_BSP.MapName ~= mapName then
         RR_BSP.Removed = {}
         RR_BSP.BrokenChunks = {}
-        RR_BSP.Holes = {}
-        RR_BSP.PendingHoles = {}
         RR_BSP.PendingFragments = {}
     end
 
@@ -554,85 +536,6 @@ local function buildDisplacementFragment(disp, hitPosition, size)
     }
 end
 
-local function makeMesh(vertices)
-    if #vertices < 3 then return nil end
-    local object = Mesh()
-    object:BuildFromTriangles(vertices)
-    return object
-end
-
-local function buildHoleMeshes(position, normal, size)
-    local axis = math.abs(normal.z) < 0.9 and Vector(0, 0, 1) or Vector(0, 1, 0)
-    local tangent = normal:Cross(axis):GetNormalized()
-    local bitangent = normal:Cross(tangent):GetNormalized()
-    local segments = 14
-    local outerRadius = size * 0.46
-    local innerRadius = size * 0.34
-    local outerCenter = position + normal * 0.9
-    local innerCenter = position + normal * 0.72
-    local center = position + normal * 0.78
-    local outer = {}
-    local inner = {}
-
-    for index = 1, segments do
-        local angle = (index - 1) / segments * math.pi * 2
-        local variation = 0.88 + ((index * 7) % 7) * 0.035
-        local direction = tangent * math.cos(angle) + bitangent * math.sin(angle)
-        outer[index] = outerCenter + direction * outerRadius * variation
-        inner[index] = innerCenter + direction * innerRadius * variation
-    end
-
-    local rimVertices = {}
-    local centerVertices = {}
-    local darkCenter = Color(3, 2, 3, 255)
-    local outerColor = Color(91, 82, 71, 255)
-    local innerColor = Color(34, 29, 27, 255)
-
-    for index = 1, segments do
-        local nextIndex = index % segments + 1
-        local a = outer[index]
-        local b = outer[nextIndex]
-        local c = inner[nextIndex]
-        local d = inner[index]
-
-        rimVertices[#rimVertices + 1] = {pos = a, normal = normal, u = 0, v = 0, color = outerColor}
-        rimVertices[#rimVertices + 1] = {pos = b, normal = normal, u = 1, v = 0, color = outerColor}
-        rimVertices[#rimVertices + 1] = {pos = c, normal = normal, u = 1, v = 1, color = innerColor}
-        rimVertices[#rimVertices + 1] = {pos = a, normal = normal, u = 0, v = 0, color = outerColor}
-        rimVertices[#rimVertices + 1] = {pos = c, normal = normal, u = 1, v = 1, color = innerColor}
-        rimVertices[#rimVertices + 1] = {pos = d, normal = normal, u = 0, v = 1, color = innerColor}
-
-        centerVertices[#centerVertices + 1] = {pos = center, normal = normal, u = 0.5, v = 0.5, color = darkCenter}
-        centerVertices[#centerVertices + 1] = {pos = inner[index] + normal * 0.12, normal = normal, u = 0, v = 0, color = darkCenter}
-        centerVertices[#centerVertices + 1] = {pos = inner[nextIndex] + normal * 0.12, normal = normal, u = 1, v = 0, color = darkCenter}
-    end
-
-    return {
-        rim = makeMesh(rimVertices),
-        center = makeMesh(centerVertices)
-    }
-end
-
-local function addHole(isDisplacement, id, position, normal, size)
-    if not CLIENT then return end
-
-    if not RR_BSP.Ready then
-        RR_BSP.PendingHoles[#RR_BSP.PendingHoles + 1] = {
-            isDisplacement = isDisplacement,
-            id = id,
-            position = position,
-            normal = normal,
-            size = size
-        }
-        return
-    end
-
-    RR_BSP.Holes[#RR_BSP.Holes + 1] = {
-        meshes = buildHoleMeshes(position, normal, size),
-        position = position
-    }
-end
-
 local function buildFragmentForEntity(entity, isDisplacement, id, position, normal, size)
     if not CLIENT or not IsValid(entity) then return false end
     if not RR_BSP.Ready then
@@ -661,8 +564,7 @@ local function buildFragmentForEntity(entity, isDisplacement, id, position, norm
         entity.RRMeshGroups = meshes
         entity.RRMeshOrigin = position
         entity:SetRenderBounds(Vector(-size * 2, -size * 2, -size * 2), Vector(size * 2, size * 2, size * 2))
-        entity:SetNoDraw(true)
-        RR_BSP.FragmentEntities[entity] = true
+        entity:SetNoDraw(false)
         return true
     end
 
@@ -672,13 +574,6 @@ end
 
 local function processPendingVisuals()
     if not CLIENT or not RR_BSP.Ready then return end
-
-    local holes = RR_BSP.PendingHoles
-    RR_BSP.PendingHoles = {}
-
-    for _, item in ipairs(holes) do
-        addHole(item.isDisplacement, item.id, item.position, item.normal, item.size)
-    end
 
     local fragments = RR_BSP.PendingFragments
     RR_BSP.PendingFragments = {}
@@ -839,7 +734,7 @@ if SERVER then
             return nil
         end
 
-        fragment:SetPos(position + normal * 2)
+        fragment:SetPos(position + normal * (size * 0.72 + 2))
         fragment:SetAngles(Angle(0, 0, 0))
         fragment:SetNW2Float("RRSize", size)
 
@@ -856,25 +751,17 @@ if SERVER then
             print("[Reality Ripper] Convex fragment has no physics, switching to prop_physics")
             fragment:Remove()
 
-            fragment = ents.Create("prop_physics")
-            if not IsValid(fragment) then return nil end
-
-            fragment:SetModel("models/props_debris/concrete_chunk05g.mdl")
-            fragment:SetModelScale(0.48, 0)
-            fragment:SetPos(position + normal * 2)
-            fragment:SetAngles(Angle(0, 0, 0))
-            fragment:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
-            fragment:Spawn()
-            fragment:Activate()
-            physics = fragment:GetPhysicsObject()
+            fragment:Remove()
+            print("[Reality Ripper] Fragment has no physics after convex and box initialization")
+            return nil
         end
 
         if IsValid(physics) then
             physics:EnableMotion(true)
             physics:SetMass(12)
             physics:Wake()
-            physics:SetVelocity(normal * math.Rand(300, 420) + VectorRand() * math.Rand(45, 110) + owner:GetVelocity() * 0.4)
-            physics:ApplyForceCenter(normal * math.Rand(950, 1350) + VectorRand() * math.Rand(150, 350))
+            physics:SetVelocity(normal * math.Rand(480, 620) + VectorRand() * math.Rand(55, 130) + owner:GetVelocity() * 0.4)
+            physics:ApplyForceCenter(normal * math.Rand(1250, 1750) + VectorRand() * math.Rand(250, 500))
             physics:AddAngleVelocity(VectorRand() * math.Rand(100, 220))
             print("[Reality Ripper] Fragment spawned: ent=" .. tostring(fragment:EntIndex()) .. " physics=" .. tostring(IsValid(physics)) .. " convexPoints=" .. tostring(brush and fragment.RRChunkPoints and #fragment.RRChunkPoints or 0))
         else
@@ -961,37 +848,6 @@ if SERVER then
         return breakWorldPiece(owner, false, id, trace.HitPos, trace.HitNormal, brush)
     end
 
-    local function sendRemovedBrushes(ply)
-        if not RR_BSP.Ready or not IsValid(ply) then return end
-
-        local count = math.min(#RR_BSP.BrokenChunks, 65535)
-
-        net.Start("rr_ripper_sync")
-        net.WriteUInt(count, 16)
-
-        for index = 1, count do
-            local chunk = RR_BSP.BrokenChunks[index]
-            net.WriteBool(chunk.isDisplacement)
-            net.WriteUInt(chunk.id, 32)
-            net.WriteVector(chunk.position)
-            net.WriteVector(chunk.normal)
-            net.WriteFloat(chunk.size)
-        end
-
-        net.Send(ply)
-    end
-
-    hook.Add("PlayerInitialSpawn", "RealityRipperSyncRemovedBrushes", function(ply)
-        timer.Simple(10, function()
-            sendRemovedBrushes(ply)
-        end)
-    end)
-
-    hook.Add("RealityRipperBSPReady", "RealityRipperSyncOnlinePlayers", function()
-        for _, ply in ipairs(player.GetAll()) do
-            sendRemovedBrushes(ply)
-        end
-    end)
 else
     net.Receive("rr_ripper_status", function()
         local ready = net.ReadBool()
@@ -1019,8 +875,6 @@ else
         local size = net.ReadFloat()
         local entityIndex = net.ReadUInt(16)
 
-        addHole(isDisplacement, id, position, normal, size)
-
         if entityIndex > 0 then
             RR_BSP.PendingFragments[#RR_BSP.PendingFragments + 1] = {
                 entityIndex = entityIndex,
@@ -1039,19 +893,6 @@ else
         util.Effect("Sparks", effect, true, true)
     end)
 
-    net.Receive("rr_ripper_sync", function()
-        local count = net.ReadUInt(16)
-
-        for index = 1, count do
-            local isDisplacement = net.ReadBool()
-            local id = net.ReadUInt(32)
-            local position = net.ReadVector()
-            local normal = net.ReadVector()
-            local size = net.ReadFloat()
-            addHole(isDisplacement, id, position, normal, size)
-        end
-    end)
-
     timer.Create("RealityRipperServerStatusRequest", 3, 10, function()
         if RR_BSP.ServerStatusReceived then
             timer.Remove("RealityRipperServerStatusRequest")
@@ -1062,49 +903,6 @@ else
         net.SendToServer()
     end)
 
-    hook.Add("PostDrawOpaqueRenderables", "RealityRipperDrawHoles", function(depth, sky)
-        if sky or #RR_BSP.Holes == 0 then return end
-
-        render.OverrideDepthEnable(true, false)
-        render.SetMaterial(holeMaterial)
-
-        for _, hole in ipairs(RR_BSP.Holes) do
-            if hole.meshes.rim then
-                hole.meshes.rim:Draw()
-            end
-
-            if hole.meshes.center then
-                hole.meshes.center:Draw()
-            end
-        end
-
-        render.OverrideDepthEnable(false, false)
-    end)
-
-    hook.Add("PostDrawOpaqueRenderables", "RealityRipperDrawFragments", function(depth, sky)
-        if sky then return end
-
-        for entity in pairs(RR_BSP.FragmentEntities) do
-            if not IsValid(entity) then
-                RR_BSP.FragmentEntities[entity] = nil
-            elseif entity.RRMeshGroups then
-                local matrix = Matrix()
-                matrix:SetTranslation(entity:GetPos())
-                matrix:SetAngles(entity:GetAngles())
-
-                cam.PushModelMatrix(matrix)
-
-                for _, group in ipairs(entity.RRMeshGroups) do
-                    if group.mesh and group.material then
-                        render.SetMaterial(group.material)
-                        group.mesh:Draw()
-                    end
-                end
-
-                cam.PopModelMatrix()
-            end
-        end
-    end)
 end
 
 local function startBSPLoad()
