@@ -564,11 +564,33 @@ local function buildFragmentForEntity(entity, isDisplacement, id, position, norm
         entity.RRMeshGroups = meshes
         entity.RRMeshOrigin = position
         entity:SetRenderBounds(Vector(-size * 2, -size * 2, -size * 2), Vector(size * 2, size * 2, size * 2))
+        entity.RenderOverride = function(self, flags)
+            if not self.RRMeshGroups then
+                self:DrawModel(flags)
+                return
+            end
+
+            local matrix = Matrix()
+            matrix:SetTranslation(self:GetPos())
+            matrix:SetAngles(self:GetAngles())
+
+            cam.PushModelMatrix(matrix)
+
+            for _, group in ipairs(self.RRMeshGroups) do
+                if group.mesh and group.material then
+                    render.SetMaterial(group.material)
+                    group.mesh:Draw()
+                end
+            end
+
+            cam.PopModelMatrix()
+        end
         entity:SetNoDraw(false)
         return true
     end
 
     print("[Reality Ripper] Fragment mesh could not be built for ID " .. tostring(id))
+    entity:SetNoDraw(false)
     return false
 end
 
@@ -728,18 +750,32 @@ if SERVER then
     end
 
     local function createPhysicalFragment(owner, position, normal, size, brush)
+        local spawnPosition = position + normal * (size * 0.72 + 2)
         local fragment = ents.Create("rr_ripper_fragment")
+        local customEntity = IsValid(fragment)
+
+        if not customEntity then
+            fragment = ents.Create("prop_physics")
+        end
+
         if not IsValid(fragment) then
-            print("[Reality Ripper] Failed to create rr_ripper_fragment")
+            print("[Reality Ripper] Failed to create fragment entity")
             return nil
         end
 
-        fragment:SetPos(position + normal * (size * 0.72 + 2))
+        fragment:SetPos(spawnPosition)
         fragment:SetAngles(Angle(0, 0, 0))
-        fragment:SetNW2Float("RRSize", size)
 
-        if brush then
-            fragment.RRChunkPoints = collectBrushChunkPoints(brush, position, normal, size)
+        if customEntity then
+            fragment:SetNW2Float("RRSize", size)
+
+            if brush then
+                fragment.RRChunkPoints = collectBrushChunkPoints(brush, position, normal, size)
+            end
+        else
+            fragment:SetModel("models/props_debris/concrete_chunk05g.mdl")
+            fragment:SetModelScale(0.48, 0)
+            fragment:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
         end
 
         fragment:Spawn()
@@ -747,26 +783,36 @@ if SERVER then
 
         local physics = fragment:GetPhysicsObject()
 
-        if not IsValid(physics) then
-            print("[Reality Ripper] Convex fragment has no physics, switching to prop_physics")
+        if not IsValid(physics) and customEntity then
             fragment:Remove()
+            fragment = ents.Create("prop_physics")
 
-            fragment:Remove()
-            print("[Reality Ripper] Fragment has no physics after convex and box initialization")
+            if IsValid(fragment) then
+                fragment:SetModel("models/props_debris/concrete_chunk05g.mdl")
+                fragment:SetModelScale(0.48, 0)
+                fragment:SetPos(spawnPosition)
+                fragment:SetAngles(Angle(0, 0, 0))
+                fragment:SetCollisionGroup(COLLISION_GROUP_DEBRIS)
+                fragment:Spawn()
+                fragment:Activate()
+                physics = fragment:GetPhysicsObject()
+            end
+        end
+
+        if not IsValid(physics) then
+            if IsValid(fragment) then fragment:Remove() end
+            print("[Reality Ripper] Fragment physics initialization failed")
             return nil
         end
 
-        if IsValid(physics) then
-            physics:EnableMotion(true)
-            physics:SetMass(12)
-            physics:Wake()
-            physics:SetVelocity(normal * math.Rand(480, 620) + VectorRand() * math.Rand(55, 130) + owner:GetVelocity() * 0.4)
-            physics:ApplyForceCenter(normal * math.Rand(1250, 1750) + VectorRand() * math.Rand(250, 500))
-            physics:AddAngleVelocity(VectorRand() * math.Rand(100, 220))
-            print("[Reality Ripper] Fragment spawned: ent=" .. tostring(fragment:EntIndex()) .. " physics=" .. tostring(IsValid(physics)) .. " convexPoints=" .. tostring(brush and fragment.RRChunkPoints and #fragment.RRChunkPoints or 0))
-        else
-            print("[Reality Ripper] Fragment physics initialization failed")
-        end
+        physics:EnableMotion(true)
+        physics:SetMass(12)
+        physics:Wake()
+        physics:SetVelocity(normal * math.Rand(480, 620) + VectorRand() * math.Rand(55, 130) + owner:GetVelocity() * 0.4)
+        physics:ApplyForceCenter(normal * math.Rand(1250, 1750) + VectorRand() * math.Rand(250, 500))
+        physics:AddAngleVelocity(VectorRand() * math.Rand(100, 220))
+
+        print("[Reality Ripper] Fragment spawned: ent=" .. tostring(fragment:EntIndex()) .. " class=" .. fragment:GetClass() .. " physics=" .. tostring(IsValid(physics)) .. " convexPoints=" .. tostring(customEntity and fragment.RRChunkPoints and #fragment.RRChunkPoints or 0))
 
         if IsValid(owner) then
             owner:AddCleanup("reality_ripper", fragment)
@@ -778,7 +824,6 @@ if SERVER then
 
         return fragment
     end
-
     local function breakWorldPiece(owner, isDisplacement, id, position, normal, brush)
         local size = math.Rand(25, 31)
 
@@ -788,6 +833,12 @@ if SERVER then
         end
 
         local fragment = createPhysicalFragment(owner, position, normal, size, brush)
+
+        if not IsValid(fragment) then
+            owner:ChatPrint("Reality Ripper: физический фрагмент не удалось создать. Проверь консоль сервера.")
+            return false
+        end
+
         local record = {
             isDisplacement = isDisplacement,
             id = id,
