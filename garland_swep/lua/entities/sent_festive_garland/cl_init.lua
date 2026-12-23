@@ -255,7 +255,7 @@ function ENT:Think()
     return true
 end
 
-function ENT:Draw()
+function ENT:DrawTranslucent()
     local points = self:GetDisplayPoints()
     if #points < 2 then return end
 
@@ -267,8 +267,4 @@ function ENT:Draw()
         self:GetAnimationSpeed(),
         self:GetAnimationPhase()
     )
-end
-
-function ENT:DrawTranslucent()
-    self:Draw()
 end
