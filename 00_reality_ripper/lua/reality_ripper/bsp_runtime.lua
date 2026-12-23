@@ -94,6 +94,14 @@ function RR_BSP.Load()
     if RR_BSP.Ready and RR_BSP.MapName == mapName then return true end
     if RR_BSP.Loading then return false end
 
+    if RR_BSP.MapName and RR_BSP.MapName ~= mapName then
+        RR_BSP.Removed = {}
+        RR_BSP.BrokenChunks = {}
+        RR_BSP.Holes = {}
+        RR_BSP.PendingHoles = {}
+        RR_BSP.PendingFragments = {}
+    end
+
     RR_BSP.Loading = true
     RR_BSP.LastError = nil
 
@@ -226,7 +234,7 @@ function RR_BSP.FindBrushAtTrace(trace)
             for _, brush in ipairs(leaf.brushes) do
                 local id = brush.id
 
-                if id and bit.band(brush.contents or 0, CONTENTS_SOLID) ~= 0 and not RR_BSP.Removed[id] then
+                if id and bit.band(brush.contents or 0, CONTENTS_SOLID) ~= 0 then
                     stats.solidBrushes = stats.solidBrushes + 1
 
                     if pointInsideBrush(brush, sample, 0.45) then
@@ -911,7 +919,10 @@ else
         local fragment = net.ReadEntity()
 
         addHole(isDisplacement, id, position, normal, size)
-        buildFragmentForEntity(fragment, isDisplacement, id, position, normal, size)
+
+        if IsValid(fragment) and fragment ~= game.GetWorld() then
+            buildFragmentForEntity(fragment, isDisplacement, id, position, normal, size)
+        end
 
         local effect = EffectData()
         effect:SetOrigin(position)
